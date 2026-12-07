@@ -1,0 +1,809 @@
+<!DOCTYPE html>
+<html lang="da">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Den ved ikke ting. Den forudsiger dem. — v2</title>
+<style>
+  /* ---- tokens ---------------------------------------------------------- */
+  :root{
+    --ink:#11140f;          /* near-black, slightly warm/green */
+    --paper:#f3f1e7;        /* aged paper */
+    --paper-dim:#e6e3d4;
+    --accent:#3a5f3a;       /* deep terminal green */
+    --accent-bright:#5fb85f;/* phosphor green for code/highlights */
+    --rust:#c69e00;         /* warning / pitfall */
+    --hair:#c9c5b4;
+    --mono:'JetBrains Mono','SFMono-Regular',ui-monospace,'Cascadia Code',Menlo,monospace;
+    --sans:'Inter',-apple-system,system-ui,sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{
+    background:var(--ink);
+    font-family:var(--sans);
+    color:var(--ink);
+    display:flex;align-items:center;justify-content:center;
+    overflow:hidden;
+  }
+
+  /* ---- deck mechanics --------------------------------------------------- */
+  .deck{position:relative;width:100vw;height:100vh;}
+  .slide{
+    position:absolute;inset:0;
+    display:none;
+    flex-direction:column;
+    padding:6vh 7vw;
+    background:var(--paper);
+    opacity:0;
+    transition:opacity .35s ease;
+  }
+  .slide.active{display:flex;opacity:1;}
+  .slide::before{ /* faint scanline texture */
+    content:"";position:absolute;inset:0;pointer-events:none;
+    background:repeating-linear-gradient(0deg,rgba(0,0,0,.012) 0 2px,transparent 2px 4px);
+  }
+
+  /* eyebrow / kicker */
+  .kick{
+    font-family:var(--mono);font-size:.82rem;letter-spacing:.22em;
+    text-transform:uppercase;color:var(--accent);
+    display:flex;align-items:center;gap:.8em;margin-bottom:2.4vh;
+  }
+  .kick::before{content:"";width:2.2em;height:2px;background:var(--accent);}
+
+  h1{font-size:clamp(2.4rem,6vw,5rem);line-height:1.02;font-weight:800;letter-spacing:-.02em;}
+  h2{font-size:clamp(1.7rem,3.6vw,2.9rem);line-height:1.08;font-weight:800;letter-spacing:-.015em;margin-bottom:3vh;}
+  h2 em{font-style:normal;color:var(--rust);}
+  p,li{font-size:clamp(1rem,1.5vw,1.35rem);line-height:1.5;}
+  .lead{max-width:40ch;color:#34372e;}
+
+  .strike{position:relative;display:inline-block;}
+  .strike::after{content:"";position:absolute;left:-2%;right:-2%;top:52%;height:.12em;background:var(--rust);transform:rotate(-2deg);}
+
+  /* two-column compare */
+  .cols{display:grid;grid-template-columns:1fr 1fr;gap:3vw;flex:1;align-content:center;}
+  .panel{
+    border:2px solid var(--ink);background:var(--paper);
+    padding:2.2vh 1.8vw;position:relative;
+    box-shadow:8px 8px 0 var(--ink);
+  }
+  .panel h3{font-family:var(--mono);font-size:1.1rem;letter-spacing:.04em;
+    text-transform:uppercase;margin-bottom:1.4vh;padding-bottom:1vh;border-bottom:2px solid var(--hair);}
+  .panel .think{font-family:var(--mono);color:#8a8772;font-size:.95rem;margin:.6vh 0 1.6vh;}
+  .panel .think b{color:var(--ink);font-weight:600;}
+  .panel ul{list-style:none;font-family:var(--mono);font-size:1rem;color:#34372e;}
+  .panel ul li{padding:.18em 0;}
+  .panel ul li::before{content:"↳ ";color:var(--accent);}
+  .panel.bad{}
+  .panel.good{box-shadow:8px 8px 0 var(--accent);}
+
+  ul.feat{list-style:none;display:flex;flex-direction:column;gap:1.4vh;max-width:46ch;}
+  ul.feat li{padding-left:1.6em;position:relative;color:#2c2f26;}
+  ul.feat li::before{content:"▸";position:absolute;left:0;color:var(--accent);}
+  ul.feat li.con::before{content:"▪";color:var(--rust);}
+  ul.feat li b{font-weight:700;color:var(--ink);}
+
+  code,.mono{font-family:var(--mono);}
+  .codeblock{
+    background:var(--ink);color:#d8d5c4;font-family:var(--mono);
+    font-size:clamp(.72rem,1.05vw,1rem);line-height:1.55;
+    padding:2.2vh 1.8vw;border-radius:2px;overflow:auto;flex:1;
+    box-shadow:8px 8px 0 rgba(0,0,0,.25);
+  }
+  .codeblock .c{color:#7d8a6f;}      /* comment */
+  .codeblock .k{color:#9fd49f;}      /* keyword */
+  .codeblock .s{color:#d8a07a;}      /* string */
+  .codeblock .f{color:#8fc7e8;}      /* fn / tool */
+  .codeblock .hl{color:var(--accent-bright);font-weight:700;}
+
+  .loop{display:flex;align-items:center;justify-content:center;gap:1.2vw;flex-wrap:wrap;flex:1;}
+  .node{font-family:var(--mono);border:2px solid var(--ink);padding:1.4vh 1.4vw;background:var(--paper);
+    box-shadow:5px 5px 0 var(--ink);font-size:clamp(.8rem,1.2vw,1.1rem);text-align:center;}
+  .node.q{background:var(--ink);color:var(--paper);}
+  .arrow{font-family:var(--mono);color:var(--accent);font-size:1.6rem;}
+  .loopback{font-family:var(--mono);color:var(--rust);font-size:.9rem;margin-top:2vh;text-align:center;width:100%;}
+
+  .footer{position:absolute;bottom:3vh;left:7vw;right:7vw;display:flex;justify-content:space-between;
+    font-family:var(--mono);font-size:.72rem;letter-spacing:.12em;color:#9b977f;text-transform:uppercase;}
+
+  /* nav */
+  .nav{position:fixed;bottom:18px;right:22px;z-index:50;display:flex;gap:8px;}
+  .nav button{font-family:var(--mono);background:var(--ink);color:var(--paper);border:none;
+    width:34px;height:34px;border-radius:2px;cursor:pointer;font-size:1rem;opacity:.55;transition:opacity .2s;}
+  .nav button:hover{opacity:1;}
+  .progress{position:fixed;top:0;left:0;height:3px;background:var(--accent-bright);z-index:60;transition:width .3s;}
+
+  .title-mark{font-family:var(--mono);font-size:1rem;color:var(--accent);letter-spacing:.2em;margin-top:auto;}
+  .title-slide{justify-content:center;padding:7vh 8vw 9vh;overflow:hidden;}
+  .title-slide::after{content:"";position:absolute;bottom:0;left:0;width:100%;height:2.2vh;background:var(--accent);}
+  .title-content{position:relative;z-index:1;display:grid;grid-template-columns:minmax(240px,.78fr) minmax(0,1.22fr);gap:5vw;align-items:center;max-width:1320px;width:100%;margin:auto;}
+  .title-image{width:110%;height:150%;object-fit:cover;display:block;border:2px solid var(--accent);padding:7px;background:var(--paper);box-shadow:6px 6px 0 var(--accent);}
+  .title-copy h1{font-size:clamp(2.2rem,4.35vw,4.6rem);line-height:1.08;max-width:17ch;}
+  .title-byline{font-family:var(--mono);font-size:clamp(.9rem,1.35vw,1.2rem);line-height:1.45;color:var(--accent);margin-top:3vh;}
+  .big-quote{font-size:clamp(1.4rem,2.8vw,2.4rem);line-height:1.3;font-weight:600;max-width:24ch;}
+  .big-quote .hl{color:var(--accent);}
+  .attrib{font-family:var(--mono);font-size:.85rem;color:#8a8772;margin-top:3vh;letter-spacing:.04em;}
+
+
+
+  /* ---- v2 visual components ------------------------------------------- */
+  .v2-grid{display:grid;grid-template-columns:1fr 1fr;gap:3vw;flex:1;align-items:center;}
+  .visual-card{border:2px solid var(--ink);background:var(--paper);padding:2.2vh 1.8vw;box-shadow:8px 8px 0 var(--ink);}
+  .visual-card.green{box-shadow:8px 8px 0 var(--accent);}
+  .visual-card.rust{box-shadow:8px 8px 0 var(--rust);}
+  .visual-label{font-family:var(--mono);font-size:.75rem;letter-spacing:.13em;text-transform:uppercase;color:#8a8772;margin-bottom:1.2vh;}
+  .word-chain{display:flex;align-items:center;gap:.7vw;flex-wrap:wrap;margin:2.5vh 0;}
+  .word-chip{font-family:var(--mono);border:2px solid var(--ink);padding:1.1vh 1vw;background:var(--paper);box-shadow:4px 4px 0 var(--ink);font-size:clamp(.75rem,1vw,.95rem);}
+  .word-chip.active{background:var(--accent);color:var(--paper);border-color:var(--accent);box-shadow:4px 4px 0 var(--ink);}
+  .word-chip.ghost{border-style:dashed;color:#8a8772;box-shadow:none;}
+  .big-arrow{font-family:var(--mono);font-size:1.5rem;color:var(--accent);font-weight:700;}
+  .library{display:grid;grid-template-columns:repeat(2,1fr);gap:1.2vh 1vw;}
+  .book{border-left:9px solid var(--accent);border-top:2px solid var(--ink);border-right:2px solid var(--ink);border-bottom:2px solid var(--ink);padding:1.1vh 1vw;font-family:var(--mono);background:var(--paper);box-shadow:4px 4px 0 var(--ink);}
+  .book.rust{border-left-color:var(--rust);}
+  .doc-stack{position:relative;height:27vh;min-height:190px;}
+  .sheet{position:absolute;width:64%;height:82%;border:2px solid var(--ink);background:var(--paper);box-shadow:6px 6px 0 var(--ink);padding:1.4vh 1.2vw;}
+  .sheet:nth-child(1){left:0;top:0;transform:rotate(-4deg)}
+  .sheet:nth-child(2){left:17%;top:5%;transform:rotate(2deg)}
+  .sheet:nth-child(3){left:33%;top:12%;transform:rotate(-1deg);box-shadow:7px 7px 0 var(--accent)}
+  .fake-line{height:5px;background:var(--hair);margin:.8vh 0;}
+  .fake-line.short{width:62%}.fake-line.hit{background:var(--accent);height:8px;}
+  .compare-strip{display:grid;grid-template-columns:1fr auto 1fr;gap:1.5vw;align-items:stretch;flex:1;}
+  .compare-strip .side{border:2px solid var(--ink);padding:2vh 1.5vw;background:var(--paper);box-shadow:7px 7px 0 var(--ink);}
+  .compare-strip .side.good{box-shadow:7px 7px 0 var(--accent);}
+  .compare-strip .vs{font-family:var(--mono);align-self:center;font-weight:800;color:var(--rust);}
+  .topic-map{position:relative;height:38vh;min-height:260px;border:2px solid var(--ink);background:var(--paper);box-shadow:8px 8px 0 var(--ink);overflow:hidden;}
+  .bubble{position:absolute;border:2px solid var(--ink);border-radius:999px;padding:.8vh .8vw;font-family:var(--mono);font-size:clamp(.68rem,.9vw,.85rem);background:var(--paper);}
+  .bubble.green{border-color:var(--accent);color:var(--accent);}.bubble.rust{border-color:var(--rust);color:#8a6a00;}
+  .query-dot{position:absolute;width:18px;height:18px;border-radius:50%;background:var(--ink);box-shadow:0 0 0 8px rgba(58,95,58,.18);}
+  .doc-split{display:grid;grid-template-columns:.7fr auto 1.3fr;gap:1.5vw;align-items:center;}
+  .long-doc{border:2px solid var(--ink);height:37vh;min-height:250px;background:var(--paper);padding:1.3vh .9vw;box-shadow:7px 7px 0 var(--ink);}
+  .chunks{display:flex;flex-direction:column;gap:1.3vh;}
+  .chunk{border:2px solid var(--accent);padding:1.2vh 1vw;background:var(--paper);box-shadow:4px 4px 0 var(--accent);font-family:var(--mono);font-size:.82rem;}
+  .chunk.warn{border-color:var(--rust);box-shadow:4px 4px 0 var(--rust);}
+  .balance{display:grid;grid-template-columns:1fr 1fr;gap:3vw;align-items:start;}
+  .balance-col{display:flex;flex-direction:column;gap:1.4vh;}
+  .balance-row{border:2px solid var(--ink);padding:1.2vh 1vw;background:var(--paper);font-family:var(--mono);box-shadow:4px 4px 0 var(--ink);}
+  .balance-col.good .balance-row{border-left:8px solid var(--accent);}.balance-col.bad .balance-row{border-left:8px solid var(--rust);}
+  .chat{display:flex;flex-direction:column;gap:1.5vh;max-width:60ch;margin:auto;width:100%;}
+  .bubble-chat{max-width:82%;padding:1.5vh 1.3vw;border:2px solid var(--ink);font-size:clamp(.9rem,1.25vw,1.1rem);line-height:1.4;background:var(--paper);box-shadow:5px 5px 0 var(--ink);}
+  .bubble-chat.user{align-self:flex-start;background:var(--ink);color:var(--paper);}
+  .bubble-chat.ai{align-self:flex-end;box-shadow:5px 5px 0 var(--accent);}
+  .source-tag{display:inline-block;font-family:var(--mono);font-size:.7rem;background:var(--accent);color:var(--paper);padding:.25em .55em;margin-top:.8vh;}
+  .desk{border:3px solid var(--ink);border-bottom-width:12px;padding:2.2vh 1.5vw;display:grid;grid-template-columns:repeat(2,1fr);gap:1.2vh 1vw;background:var(--paper-dim);box-shadow:9px 9px 0 var(--ink);}
+  .desk-item{border:2px solid var(--ink);background:var(--paper);padding:1.3vh 1vw;font-family:var(--mono);font-size:.85rem;text-align:center;}
+  .desk-item.key{background:var(--accent);color:var(--paper);}
+  .door-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:1.5vh 1vw;}
+  .door{border:2px solid var(--ink);background:var(--paper);padding:1.5vh 1vw;box-shadow:5px 5px 0 var(--ink);position:relative;}
+  .door::after{content:'●';position:absolute;right:10px;top:50%;color:var(--accent);}
+  .door.locked::after{content:'×';color:var(--rust);font-weight:800;}
+  .door b{display:block;font-family:var(--mono);font-size:.9rem;margin-bottom:.5vh;}
+  .approval{display:grid;grid-template-columns:repeat(5,1fr);gap:1vw;align-items:center;}
+  .approval-step{text-align:center;border:2px solid var(--ink);padding:1.5vh .8vw;background:var(--paper);box-shadow:4px 4px 0 var(--ink);font-family:var(--mono);font-size:.8rem;}
+  .approval-step.human{background:var(--ink);color:var(--paper);box-shadow:4px 4px 0 var(--rust);}
+  .principles{display:grid;grid-template-columns:repeat(4,1fr);gap:1.2vw;margin-top:4vh;}
+  .principle{border:2px solid var(--ink);padding:2vh 1vw;background:var(--paper);box-shadow:6px 6px 0 var(--ink);text-align:center;}
+  .principle b{display:block;font-family:var(--mono);color:var(--accent);margin-bottom:.7vh;}
+  .modality-diagram{width:100%;height:auto;max-height:43vh;display:block;border:2px solid var(--ink);background:var(--paper);box-shadow:8px 8px 0 var(--ink);}
+  .modality-diagram .link{stroke:var(--ink);stroke-width:2.5;fill:none;}
+  .modality-diagram .box{fill:var(--paper);stroke:var(--ink);stroke-width:2.5;}
+  .modality-diagram .core{fill:var(--ink);stroke:var(--ink);stroke-width:2.5;}
+  .modality-diagram text{font-family:var(--mono);fill:var(--ink);}
+  .modality-diagram .label{font-size:20px;font-weight:700;fill:var(--accent);letter-spacing:1px;}
+  .modality-diagram .detail{font-size:15px;fill:#55594d;}
+  .modality-diagram .core-label{font-size:21px;font-weight:700;fill:var(--accent-bright);}
+  .modality-diagram .core-detail{font-size:15px;fill:#cfccb8;}
+  .attention-diagram,.context-diagram{width:100%;height:auto;max-height:42vh;display:block;border:2px solid var(--ink);background:var(--paper);box-shadow:8px 8px 0 var(--ink);}
+  .attention-diagram text,.context-diagram text{font-family:var(--mono);}
+  .attention-diagram .token{fill:var(--paper);stroke:var(--ink);stroke-width:2;}
+  .attention-diagram .focus{fill:var(--accent);stroke:var(--accent);}
+  .attention-diagram .line-strong{stroke:var(--accent);stroke-width:4;}.attention-diagram .line-mid{stroke:var(--accent);stroke-width:2.5;opacity:.65;}.attention-diagram .line-weak{stroke:var(--hair);stroke-width:2;}
+  .context-diagram .window{fill:none;stroke:var(--accent);stroke-width:5;}.context-diagram .item{stroke:var(--ink);stroke-width:2;}.context-diagram .system{fill:#dce7f5;}.context-diagram .prompt{fill:#ead59b;}.context-diagram .reply{fill:#cddceb;}.context-diagram .faded{fill:var(--paper-dim);opacity:.55;}.context-diagram .dropped{fill:var(--paper);stroke:var(--rust);stroke-width:2;stroke-dasharray:7 5;}
+  .tools-layout{display:grid;grid-template-columns:1fr auto 1.05fr;gap:2vw;align-items:center;flex:1;}
+  .tool-stack{display:flex;flex-direction:column;gap:1.4vh;}.tool-card{border:2px solid var(--ink);background:var(--paper);box-shadow:5px 5px 0 var(--ink);padding:1.4vh 1vw;font-family:var(--mono);}
+  .tool-card b{display:block;color:var(--accent);font-size:clamp(.85rem,1.1vw,1rem);margin-bottom:.45vh;}.tool-card span{font-size:clamp(.75rem,1vw,.9rem);color:#55594d;}
+  .tool-result{border:3px solid var(--ink);background:var(--ink);color:var(--paper);box-shadow:8px 8px 0 var(--accent);padding:2vh 1.3vw;}.tool-result b{font-family:var(--mono);color:var(--accent-bright);font-size:clamp(.9rem,1.2vw,1.05rem);}.tool-result p{font-size:clamp(.85rem,1.1vw,1rem);margin-top:.8vh;color:#cfccb8;}
+  .narrowing{display:flex;flex-direction:column;align-items:center;gap:1.2vh;margin-top:1.7vh;}.narrowing div{border:2px solid var(--accent);font-family:var(--mono);font-size:clamp(.68rem,.9vw,.82rem);padding:.8vh .6vw;background:var(--paper);text-align:center;}.narrowing div:nth-child(1){width:100%;border-color:var(--hair);color:#777565}.narrowing div:nth-child(2){width:74%;}.narrowing div:nth-child(3){width:48%;background:var(--accent);color:var(--paper);}
+  .live-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:2vw;flex:1;align-items:stretch;}.live-grid .provider-card{box-shadow:7px 7px 0 var(--accent);}.live-grid .provider-logo{height:10vh;}.live-tools{width:100%;margin-top:auto;display:flex;flex-direction:column;gap:.8vh;text-align:left;}.live-tool{border:1px solid var(--hair);padding:.65vh .7vw;font-family:var(--mono);font-size:clamp(.72rem,.95vw,.85rem);}.live-tool::before{content:'→ ';color:var(--accent);font-weight:800;}
+
+  /* ---- practical examples --------------------------------------------- */
+  .provider-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:1.5vw;flex:1;align-items:stretch;}
+  .provider-card{border:2px solid var(--ink);background:var(--paper);box-shadow:6px 6px 0 var(--ink);padding:2vh 1.1vw;display:flex;flex-direction:column;align-items:center;text-align:center;}
+  .provider-logo{height:12vh;width:100%;object-fit:contain;margin-bottom:2vh;mix-blend-mode:multiply;}
+  .provider-card h3{font-family:var(--mono);font-size:clamp(.9rem,1.35vw,1.2rem);margin-bottom:1.2vh;}
+  .provider-card p{font-size:clamp(.88rem,1.15vw,1.05rem);line-height:1.4;color:#34372e;}
+  .prompt-anatomy{display:grid;grid-template-columns:repeat(4,1fr);gap:1.35vw;align-items:stretch;margin:2vh 0 3vh;}
+  .prompt-part{border:2px solid var(--ink);padding:1.8vh 1.15vw;background:var(--paper);box-shadow:5px 5px 0 var(--ink);}
+  .prompt-part b{display:block;font-family:var(--mono);font-size:.8rem;letter-spacing:.1em;color:var(--accent);margin-bottom:1vh;}
+  .prompt-part p{font-size:clamp(.85rem,1.08vw,1rem);line-height:1.4;}
+  .prompt-example{border-left:9px solid var(--accent);background:var(--ink);color:#d8d5c4;box-shadow:7px 7px 0 var(--accent);font-family:var(--mono);font-size:clamp(.82rem,1.15vw,1.05rem);line-height:1.55;padding:2vh 1.5vw;}
+  .prompt-example .key{color:#9fd49f;font-weight:700;}
+  .reliable-grid{display:grid;grid-template-columns:1fr 1fr;gap:1.7vh 1.7vw;flex:1;align-content:center;}
+  .reliable-card{border:2px solid var(--ink);background:var(--paper);box-shadow:6px 6px 0 var(--ink);padding:1.7vh 1.3vw;display:grid;grid-template-columns:auto 1fr;gap:1vw;align-items:start;}
+  .reliable-number{font-family:var(--mono);font-size:1.2rem;font-weight:800;color:var(--accent);}
+  .reliable-card h3{font-family:var(--mono);font-size:clamp(.88rem,1.3vw,1.1rem);margin-bottom:.65vh;}
+  .reliable-card p{font-size:clamp(.82rem,1.08vw,.98rem);line-height:1.4;color:#34372e;}
+  @media(max-width:780px){
+    .v2-grid,.balance{grid-template-columns:1fr}.compare-strip{grid-template-columns:1fr}.compare-strip .vs{display:none}
+    .principles{grid-template-columns:1fr 1fr}.approval{grid-template-columns:1fr}.doc-split{grid-template-columns:1fr}.long-doc{height:22vh}
+    .tools-layout{grid-template-columns:1fr}.tools-layout>.big-arrow{transform:rotate(90deg)}.live-grid{grid-template-columns:1fr}
+    .provider-grid,.prompt-anatomy{grid-template-columns:1fr 1fr}.reliable-grid{grid-template-columns:1fr}.provider-logo{height:9vh}
+    .title-slide{padding:7vh 9vw 10vh}.title-content{grid-template-columns:1fr;gap:4vh}.title-image{width:min(100%,460px);max-height:40vh}.title-copy h1{max-width:20ch}.title-byline{margin-top:2vh}
+  }
+
+  @media (max-width:780px){
+    .cols{grid-template-columns:1fr;}
+    .slide{padding:5vh 8vw;}
+  }
+  @media (prefers-reduced-motion:reduce){*{transition:none!important;}}
+</style>
+</head>
+<body>
+<div class="progress" id="bar"></div>
+<div class="deck" id="deck">
+
+  <!-- 1 — TITEL -->
+  <section class="slide active title-slide">
+    <div class="title-content">
+      <img class="title-image" src="Image 27-08-2026 at 20.47.png" alt="Illustration til oplæg om kunstig intelligens">
+      <div class="title-copy">
+        <h1>Kunstig Intelligens - Dets virkemåder og hvordan vi bedst udnytter det.</h1>
+        <p class="title-byline">-Et oplæg af Nikolai P. Hjorth</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2 — DEL I -->
+  <section class="slide" style="background:var(--ink);color:var(--paper)">
+    <div class="kick" style="color:var(--accent-bright)">Del I</div>
+    <h1 style="color:var(--paper)">Algoritmen, der<br>forudsiger ord for ord.</h1>
+    <p class="lead" style="margin-top:3vh;color:#cfccb8">Ingen opslag. Kun det ene valg, efter det andet. Baseret på det forrige.</p>
+    <div style="margin-top:3vh;width:100%;border:2px solid #6f6c58;border-left:9px solid var(--accent-bright);padding:1.6vh 1.4vw;font-family:var(--mono);background:rgba(255,255,255,.04)">
+      <div style="font-size:.75rem;letter-spacing:.13em;color:var(--accent-bright);margin-bottom:.8vh">TRANSFORMER · FORMELT UDTRYK</div>
+      <div style="font-size:clamp(.96rem,1.45vw,1.28rem);color:var(--paper)">P(next token | previous tokens) = softmax(Wₒ · Transformer(tokens₁…tokensₜ₋₁))</div>
+      <div style="font-size:clamp(.82rem,1.15vw,1.02rem);color:var(--accent-bright);margin-top:.8vh">Attention(Q, K, V) = softmax(QKᵀ / √dₖ) V</div>
+      <div style="font-size:clamp(.76rem,1vw,.92rem);color:#cfccb8;margin-top:.9vh">Attention giver hvert tidligere token en vægt. Derfor kan Transformer bruge hele prompten — og de tokens, den allerede har genereret — når den vælger next token.</div>
+    </div>
+    <div class="word-chain" style="margin-top:auto">
+      <span class="word-chip" style="background:var(--ink);color:var(--paper);border-color:#6f6c58">et ord</span><span class="big-arrow">→</span>
+      <span class="word-chip" style="background:var(--ink);color:var(--paper);border-color:#6f6c58">næste ord</span><span class="big-arrow">→</span>
+      <span class="word-chip" style="background:var(--ink);color:var(--paper);border-color:#6f6c58">næste ord</span><span class="big-arrow">→</span>
+      <span class="word-chip active">et svar</span>
+    </div>
+    <div class="footer" style="color:#6f6c58"><span>del I / 02</span><span>et kvalificeret gæt ad gangen</span></div>
+  </section>
+
+  <!-- 3 — NÆSTE ORD -->
+  <section class="slide">
+    <div class="kick">Grundidéen</div>
+    <h2>Den forudsiger det næste ord. <em style="color:var(--accent)">Igen og igen.</em></h2>
+    <div class="v2-grid">
+      <div>
+        <div class="visual-label">Sætningen bygges ét valg ad gangen</div>
+        <div class="word-chain">
+          <span class="word-chip">Kaffen</span><span class="word-chip">er</span><span class="word-chip">ved</span><span class="word-chip">at</span><span class="word-chip">være</span><span class="word-chip active">klar</span>
+        </div>
+        <div class="word-chain">
+          <span class="word-chip ghost">kold</span><span class="word-chip ghost">færdig</span><span class="word-chip ghost">varm</span>
+        </div>
+        <p class="lead" style="margin-top:2vh">“Klar” er et sandsynligt valg. Derefter begynder maskinen på det næste ord -> Token.</p>
+      </div>
+      <ul class="feat" style="max-width:none">
+        <li><b>Den har set mange sprogmønstre.</b> Derfor er den god til formulering, tone og opbygning.</li>
+        <li><b>Den skriver ikke hele svaret først.</b> Hvert valg påvirker det næste.</li>
+        <li class="con"><b>Ingen faktatjekker følger automatisk med.</b> En sætning kan lyde rigtig uden at være sand.</li>
+      </ul>
+    </div>
+    <div class="footer"><span>forudsigelse / 03</span><span>autoudfyldning — bare meget mere avanceret</span></div>
+  </section>
+
+  <!-- 4 — IKKE ET OPSLAGSVÆRK -->
+  <section class="slide">
+    <div class="kick">Derfor kan den tage fejl</div>
+    <h2>Den er ikke et <em>opslagsværk</em></h2>
+    <div class="v2-grid">
+      <div class="library">
+        <div class="book">FERIE</div><div class="book rust">FAKTURA</div>
+        <div class="book">ORLOV</div><div class="book rust">MOMS</div>
+        <div class="book">FRIDAGE</div><div class="book rust">BETALING</div>
+        <div class="book" style="grid-column:1/-1;border-left-color:var(--ink)">Et opslagsværk kan vise den præcise side</div>
+      </div>
+      <div class="visual-card green">
+        <div class="visual-label">AI gør noget andet</div>
+        <h3 style="font-family:var(--mono);margin-bottom:1.5vh">Den genkender mønstre</h3>
+        <ul class="feat" style="max-width:none">
+          <li>“ferie”, “orlov” og “fridage” føles beslægtede</li>
+          <li>den former et nyt svar ord for ord</li>
+          <li>almindelige ting står skarpere end sjældne detaljer</li>
+        </ul>
+      </div>
+    </div>
+    <p class="lead" style="margin-top:2.4vh">Som at tegne et hus, man engang har besøgt: Planen kan ligne, men detaljerne bliver <b>tegnet efter hukommelsen</b>.</p>
+    <div class="footer"><span>hukommelse / 04</span><span>biblioteket ligger ikke gemt indeni</span></div>
+  </section>
+
+  <!-- 5 — EMBEDDINGS OG BETYDNING -->
+  <section class="slide">
+    <div class="kick">Sådan genkender den mønstre</div>
+    <h2>Ord med beslægtet <em style="color:var(--accent)">betydning</em> lander tæt på hinanden</h2>
+    <div class="v2-grid">
+      <div class="topic-map">
+        <div class="bubble green" style="left:9%;top:18%">ferie</div>
+        <div class="bubble green" style="left:25%;top:38%">orlov</div>
+        <div class="bubble green" style="left:12%;top:61%">fridage</div>
+        <div class="bubble rust" style="right:10%;top:17%">faktura</div>
+        <div class="bubble rust" style="right:18%;top:43%">moms</div>
+        <div class="bubble rust" style="right:7%;top:67%">betaling</div>
+        <div class="query-dot" style="left:22%;top:33%"></div>
+        <div class="visual-label" style="position:absolute;bottom:1.5vh;left:1.2vw">embeddings: beslægtet betydning samles</div>
+      </div>
+      <div>
+        <div class="visual-card green">
+          <div class="visual-label">Tekst bliver til tal</div>
+          <p class="mono">“ferie” → [0.14, −0.82, 0.37, …]</p>
+        </div>
+        <div class="big-arrow" style="text-align:center;margin:1.5vh">↓</div>
+        <div class="visual-card">
+          <div class="visual-label">… og til en placering</div>
+          <p class="mono">“orlov” → [0.16, −0.79, 0.35, …]</p>
+        </div>
+        <p class="lead" style="margin-top:2vh">Tallene er ikke et opslagsværk — de er en placering, hvor lignende betydning ligger tæt.</p>
+      </div>
+    </div>
+    <div class="footer"><span>embeddings / 05</span><span>tekst → tal → nærhed i betydning</span></div>
+  </section>
+
+
+  <!-- 6 — NÅR MØNSTRE HJÆLPER, OG NÅR DE IKKE GØR -->
+  <section class="slide" style="background:var(--paper-dim)">
+    <div class="kick">Det vigtige forbehold</div>
+    <h2>Den er stærk på <em style="color:var(--accent)">stabile mønstre</em> — svagere på detaljer, der kan ændre sig</h2>
+    <div class="compare-strip">
+      <div class="side good">
+        <div class="visual-label">Mange ens eksempler</div>
+        <h3 style="font-family:var(--mono);margin-bottom:1.5vh">Danmarks hovedstad?</h3>
+        <p style="font-size:clamp(1.4rem,2.4vw,2rem);font-weight:800;color:var(--accent)">København.</p>
+        <p class="think" style="margin-top:2vh">Et velkendt mønster, som sjældent ændrer sig.</p>
+      </div>
+      <div class="vs">VS</div>
+      <div class="side">
+        <div class="visual-label">Specifik og foranderlig detalje</div>
+        <h3 style="font-family:var(--mono);margin-bottom:1.5vh">En bestemt paragraf eller pris?</h3>
+        <p style="font-size:clamp(1rem,1.55vw,1.3rem);font-weight:700">Et konkret svar med tal, dato og henvisning.</p>
+        <p class="think" style="margin-top:2vh;color:#8a6a00">Kan være forældet, misforstået eller opdigtet — også når tonen er sikker.</p>
+      </div>
+    </div>
+    <ul class="feat" style="max-width:70ch;margin-top:2.4vh">
+      <li><b>Det gentagne er lettere:</b> modellen har set mønsteret mange gange i sit træningsmateriale.</li>
+      <li class="con"><b>Det skiftende skal kontrolleres:</b> navne, datoer, tal, priser og regler kræver aktuelle kilder.</li>
+    </ul>
+    <div class="footer"><span>mønstre og detaljer / 06</span><span>kendt er ikke det samme som aktuelt</span></div>
+  </section>
+
+  <!-- 7 — FRA INPUT TIL OUTPUT -->
+  <section class="slide">
+    <div class="kick">Mere end ord</div>
+    <h2>Tekst, billede og lyd bliver til noget, modellen kan <em style="color:var(--accent)">måle og arbejde med</em></h2>
+    <svg class="modality-diagram" viewBox="0 0 1000 430" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Tekst, billede og lyd samles i modellens målbare mønstre og bliver til tekst, billede eller lyd">
+      <!-- Input forbindes til én fælles modelrepræsentation -->
+      <path class="link" d="M270 98 L380 215 M270 215 L380 215 M270 332 L380 215"/>
+      <!-- Herfra forgrener modellen sig igen til output -->
+      <path class="link" d="M620 215 L730 98 M620 215 L730 215 M620 215 L730 332"/>
+
+      <rect class="box" x="50" y="55" width="220" height="86"/>
+      <text class="label" x="72" y="91">TEKST</text><text class="detail" x="72" y="118">besked · dokument</text>
+      <rect class="box" x="50" y="172" width="220" height="86"/>
+      <text class="label" x="72" y="208">BILLEDE</text><text class="detail" x="72" y="235">foto · diagram</text>
+      <rect class="box" x="50" y="289" width="220" height="86"/>
+      <text class="label" x="72" y="325">LYD</text><text class="detail" x="72" y="352">tale · optagelse</text>
+
+      <rect class="core" x="380" y="137" width="240" height="156"/>
+      <text class="core-label" x="500" y="193" text-anchor="middle">MÅLBARE MØNSTRE</text>
+      <text class="core-detail" x="500" y="224" text-anchor="middle">tal og relationer, som</text>
+      <text class="core-detail" x="500" y="248" text-anchor="middle">modellen kan arbejde med</text>
+
+      <rect class="box" x="730" y="55" width="220" height="86"/>
+      <text class="label" x="752" y="91">TEKST</text><text class="detail" x="740" y="118">svar · resumé · udkast</text>
+      <rect class="box" x="730" y="172" width="220" height="86"/>
+      <text class="label" x="752" y="208">BILLEDE</text><text class="detail" x="740" y="235">illustration · grafik</text>
+      <rect class="box" x="730" y="289" width="220" height="86"/>
+      <text class="label" x="752" y="325">LYD</text><text class="detail" x="740" y="352">oplæst tale · lydfil</text>
+
+    </svg>
+    <p class="lead" style="margin-top:2vh">Formatet ændrer sig, men grundideen er den samme: Find mønstre i inputtet, og forudsig et passende output.</p>
+    <div class="footer"><span>multimodalitet / 07</span><span>input → mønstre → output</span></div>
+  </section>
+
+  <!-- 8 — ATTENTION -->
+  <section class="slide">
+    <div class="kick">Det, modellen ser på</div>
+    <h2>For hvert nyt ord fordeler den sin <em style="color:var(--accent)">attention</em> på det, der allerede står</h2>
+    <svg class="attention-diagram" viewBox="0 0 1000 410" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Et nyt ord forbindes med forskellig styrke til alle tidligere ord i prompten og det genererede svar">
+      <text x="55" y="48" font-size="17" fill="#8a8772">ALT TIDLIGERE I SAMTALEN</text>
+      <text x="762" y="48" font-size="17" fill="#3a5f3a">NÆSTE ORD</text>
+      <!-- Each line represents how much this next choice weighs a previous word. -->
+      <line class="line-weak" x1="115" y1="153" x2="817" y2="292"/>
+      <line class="line-mid" x1="245" y1="153" x2="817" y2="292"/>
+      <line class="line-strong" x1="380" y1="153" x2="817" y2="292"/>
+      <line class="line-mid" x1="515" y1="153" x2="817" y2="292"/>
+      <line class="line-weak" x1="650" y1="153" x2="817" y2="292"/>
+      <rect class="token" x="55" y="110" width="120" height="86"/><text x="115" y="144" text-anchor="middle" font-size="19">Kunden</text><text x="115" y="170" text-anchor="middle" font-size="15" fill="#8a8772">svage spor</text>
+      <rect class="token" x="185" y="110" width="120" height="86"/><text x="245" y="144" text-anchor="middle" font-size="19">skal</text><text x="245" y="170" text-anchor="middle" font-size="15" fill="#8a8772">noget vægt</text>
+      <rect class="token" x="315" y="110" width="130" height="86"/><text x="380" y="144" text-anchor="middle" font-size="19" font-weight="700" fill="#3a5f3a">betale</text><text x="380" y="170" text-anchor="middle" font-size="15" fill="#3a5f3a">vigtigst her</text>
+      <rect class="token" x="455" y="110" width="120" height="86"/><text x="515" y="144" text-anchor="middle" font-size="19">inden</text><text x="515" y="170" text-anchor="middle" font-size="15" fill="#8a8772">noget vægt</text>
+      <rect class="token" x="590" y="110" width="120" height="86"/><text x="650" y="144" text-anchor="middle" font-size="19">…</text><text x="650" y="170" text-anchor="middle" font-size="15" fill="#8a8772">svage spor</text>
+      <rect class="focus" x="752" y="250" width="130" height="84"/><text x="817" y="286" text-anchor="middle" font-size="22" font-weight="700" fill="#f3f1e7">fristen</text><text x="817" y="312" text-anchor="middle" font-size="14" fill="#f3f1e7">forudsiges nu</text>
+      <text x="500" y="370" text-anchor="middle" font-size="18" fill="#34372e">Det sker igen for hvert ord, modellen selv genererer.</text>
+      <text x="500" y="397" text-anchor="middle" font-size="15" fill="#8a8772">Attention er ikke én fast markering — den ændrer sig med det næste ord og sammenhængen.</text>
+    </svg>
+    <div class="footer"><span>attention / 08</span><span>hvert nyt ord læser bagud</span></div>
+  </section>
+
+  <!-- 9 — KONTEKSTVINDUET -->
+  <section class="slide" style="background:var(--paper-dim)">
+    <div class="kick">Samtalen har en grænse</div>
+    <h2>Alt, modellen kan læse lige nu, ligger i et <em style="color:var(--accent)">kontekstvindue</em></h2>
+    <svg class="context-diagram" viewBox="0 0 1000 410" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Et kontekstvindue med systembesked, prompt, tidligere svar og nyt svar; ældre indhold falder udenfor når vinduet bliver fyldt">
+      <text x="-330" y="65" transform="rotate(-90)" font-size="18" fill="#3a5f3a" font-weight="700">KONTEKSTVINDUE</text>
+      <path d="M105 68 L105 367 M105 68 L120 68 M105 367 L120 367" stroke="#3a5f3a" stroke-width="4" fill="none"/>
+      <rect class="window" x="130" y="65" width="590" height="305" rx="10"/>
+      <rect class="item system" x="155" y="87" width="540" height="48" rx="6"/><text x="180" y="118" font-size="19">SYSTEMBESKED · rolle og faste regler</text>
+      <rect class="item prompt" x="155" y="148" width="540" height="48" rx="6"/><text x="180" y="179" font-size="19">DIN PROMPT · opgave og materiale</text>
+      <rect class="item reply" x="155" y="209" width="540" height="48" rx="6"/><text x="180" y="240" font-size="19">TIDLIGERE SVAR · det modellen selv skrev</text>
+      <rect class="item reply" x="155" y="270" width="540" height="48" rx="6"/><text x="180" y="301" font-size="19">NYE BESKEDER OG SVAR · fylder vinduet op</text>
+      <rect class="item dropped" x="155" y="331" width="540" height="28" rx="5"/><text x="425" y="352" text-anchor="middle" font-size="15" fill="#8a6a00">ÆLDST INDHOLD PRESSES UD FØRST</text>
+      <path d="M745 315 L825 355" stroke="#c69e00" stroke-width="3"/><text x="838" y="347" font-size="17" fill="#8a6a00">udenfor vinduet</text><text x="838" y="371" font-size="15" fill="#8a6a00">kan det ikke læses</text>
+      <text x="500" y="397" text-anchor="middle" font-size="15" fill="#55594d">Selv før grænsen kan meget lang kontekst gøre det sværere at finde den vigtige detalje.</text>
+    </svg>
+    <div class="footer"><span>kontekstvindue / 09</span><span>det, der ikke er med, kan den ikke bruge</span></div>
+  </section>
+
+    <!-- 10 — DEL II -->
+  <section class="slide" style="background:var(--ink);color:var(--paper)">
+    <div class="kick" style="color:var(--accent-bright)">Del II</div>
+    <h1 style="color:var(--paper)">Giv den relevante <br>referencer</h1>
+    <p class="lead" style="margin-top:3vh;color:#cfccb8">Den største forbedring er ofte enkel: Find det relevante materiale og læg det sammen med spørgsmålet.</p>
+    <div class="doc-stack" style="width:min(520px,70vw);margin-top:auto">
+      <div class="sheet"><div class="fake-line"></div><div class="fake-line short"></div></div>
+      <div class="sheet"><div class="fake-line"></div><div class="fake-line"></div><div class="fake-line short"></div></div>
+      <div class="sheet"><div class="visual-label">relevant uddrag</div><div class="fake-line"></div><div class="fake-line hit"></div><div class="fake-line short"></div></div>
+    </div>
+    <div class="footer" style="color:#6f6c58"><span>del II / 10</span><span>find først — formulér bagefter</span></div>
+  </section>
+
+  <!-- 11 — BRIEF FREM FOR AT BYGGE OM -->
+  <section class="slide">
+    <div class="kick">Spørgsmålet mange stiller</div>
+    <h2>“Kan vi lære den <em>vores</em> viden?”</h2>
+    <div class="cols">
+      <div class="panel bad">
+        <h3>Ønsket</h3>
+        <p class="think">Det mange forestiller sig:</p>
+        <ul><li>giv den alle dokumenterne</li><li>så husker den dem for altid</li></ul>
+        <p class="think" style="margin-top:1.6vh">Problemet:</p>
+        <p class="mono" style="font-size:.95rem;color:#34372e">Dyrt, langsomt og hurtigt forældet. Når materialet ændrer sig, er “hukommelsen” gammel.</p>
+      </div>
+      <div class="panel good">
+        <h3>Realitetetn</h3>
+        <p class="think">Det der virker:</p>
+        <ul><li>giv en tydelig opgave</li><li>læg relevante kilder frem</li><li>beskriv arbejdsgangen</li><li>kræv en kontrol</li></ul>
+        <p class="think" style="margin-top:1.6vh">Fordelen:</p>
+        <p class="mono" style="font-size:.95rem;color:#34372e">Samme AI, ny prompt, ny opgave. Fagområdet kan selv holde den opdateret.</p>
+      </div>
+    </div>
+    <div class="footer"><span>prompting / 11</span><span>lej motoren — beskriv opgaven</span></div>
+  </section>
+
+
+
+  <!-- 12 — KILDEFLOW -->
+  <section class="slide">
+    <div class="kick">Kilder frem for gæt</div>
+    <h2>Fra “hvad husker du?” til <em style="color:var(--accent)">“hvad står der?”</em></h2>
+    <div class="loop">
+      <div class="node q">dit spørgsmål</div><span class="arrow">→</span>
+      <div class="node">søg i materialet</div><span class="arrow">→</span>
+      <div class="node">vælg relevante uddrag</div><span class="arrow">→</span>
+      <div class="node">modellen læser</div><span class="arrow">→</span>
+      <div class="node q">svar + kilde</div>
+    </div>
+    <div class="v2-grid" style="flex:0;margin-top:3vh">
+      <div class="visual-card green"><b>Før:</b> AI forsøger at huske et sandsynligt svar.</div>
+      <div class="visual-card"><b>Nu:</b> AI læser de fundne tekststeder og forklarer dem.</div>
+    </div>
+    <div class="footer"><span>kildebaseret AI / 12</span><span>find · læs · forklar · henvis</span></div>
+  </section>
+
+  <!-- 13 — VÆRKTØJER GIVER KILDER -->
+  <section class="slide">
+    <div class="kick">Fra gæt til grundlag</div>
+    <h2>Værktøjer giver modellen <em style="color:var(--accent)">noget at slå op i</em> — og et mindre sted at lede</h2>
+    <div class="tools-layout">
+      <div class="tool-stack">
+        <div class="visual-label">Spørgsmål: “Hvad gælder for kundens opsigelse?”</div>
+        <div class="tool-card"><b>WEB-SØGNING</b><span>finder aktuelle, offentlige oplysninger og kilder</span></div>
+        <div class="tool-card"><b>CONNECTORS</b><span>henter relevante data fra fx SharePoint, CRM eller e-mail</span></div>
+        <div class="tool-card"><b>DOKUMENTER</b><span>læser aftaler, vejledninger og interne retningslinjer</span></div>
+      </div>
+      <div class="big-arrow">→</div>
+      <div>
+        <div class="tool-result">
+          <b>RELEVANT KONTEKST TIL MODELLEN</b>
+          <p>Tre fundne afsnit om opsigelsesvarsel, undtagelser og den konkrete kundeaftale.</p>
+        </div>
+        <div class="narrowing" aria-label="Konteksten afgrænses fra alle mulige oplysninger til nogle få relevante kilder">
+          <div>alle mulige oplysninger</div>
+          <div>fund fra de rigtige kilder</div>
+          <div>få relevante uddrag</div>
+        </div>
+      </div>
+    </div>
+    <ul class="feat" style="max-width:74ch;margin-top:2vh">
+      <li><b>Værktøjet finder den rette kontekst.</b> Modellen får de konkrete kilder frem for at gætte fra træningsdata.</li>
+      <li><b>Et smallere grundlag hjælper.</b> Færre, relevante tekststeder øger chancen for at finde og bruge den rigtige detalje.</li>
+      <li class="con"><b>Stadig ikke en garanti.</b> Kilden og svaret skal kunne kontrolleres.</li>
+    </ul>
+    <div class="footer"><span>værktøjer / 13</span><span>find · afgræns · læs · svar med kilde</span></div>
+  </section>
+
+  <!-- 14 — FORDELE OG FALDGRUBER -->
+  <section class="slide" style="background:var(--paper-dim)">
+    <div class="kick">Den ærlige balance</div>
+    <h2>Kilder hjælper meget — men de er ikke <em>magi</em></h2>
+    <div class="balance">
+      <div class="balance-col good">
+        <div class="visual-label">Det bliver bedre</div>
+        <div class="balance-row">Naturlige spørgsmål</div>
+        <div class="balance-row">Mere aktuelle svar</div>
+        <div class="balance-row">Mindre gætteri</div>
+        <div class="balance-row">Lettere kontrol</div>
+      </div>
+      <div class="balance-col bad">
+        <div class="visual-label">Det kan stadig gå galt</div>
+        <div class="balance-row">Forkert afsnit fundet</div>
+        <div class="balance-row">Vigtig sammenhæng mangler</div>
+        <div class="balance-row">Korrekt kilde læst forkert</div>
+        <div class="balance-row">Henvisning passer ikke til påstanden</div>
+      </div>
+    </div>
+    <div class="footer"><span>balance / 14</span><span>søgning er ikke det samme som sandhed</span></div>
+  </section>
+
+  <!-- 15 — SØGERUNDEN -->
+  <section class="slide">
+    <div class="kick">Et bedre søgemønster</div>
+    <h2>Lad assistenten <em style="color:var(--accent)">lede videre</em> -> <em>Agentic Search</em></h2>
+    <div class="loop">
+      <div class="node q">spørgsmål</div><span class="arrow">→</span>
+      <div class="node">søg</div><span class="arrow">→</span>
+      <div class="node">læs fund</div><span class="arrow">→</span>
+      <div class="node" style="box-shadow:5px 5px 0 var(--rust)">mangler der noget?</div><span class="arrow">→</span>
+      <div class="node">søg igen</div><span class="arrow">→</span>
+      <div class="node q">svar + kilder</div>
+    </div>
+    <p class="loopback">↺ første resultat er ikke altid det bedste — assistenten kan prøve andre ord eller en anden kilde</p>
+    <div class="compare-strip" style="flex:0;margin-top:2.5vh">
+      <div class="side"><b>Ét opslag</b><br><span class="mono" style="color:#8a8772">hurtigt, men skrøbeligt</span></div>
+      <div class="vs">VS</div>
+      <div class="side good"><b>En søgerunde</b><br><span class="mono" style="color:#8a8772">læs, vurder og prøv igen</span></div>
+    </div>
+    <div class="footer"><span>søgerunde / 15</span><span>søg · læs · vurder · gentag</span></div>
+  </section>
+
+  <!-- 16 — EKSEMPEL -->
+  <section class="slide" style="background:var(--ink);color:var(--paper)">
+    <div class="kick" style="color:var(--accent-bright)">Eksempel</div>
+    <h2 style="color:var(--paper)">Et godt svar er baseret på <span style="color:var(--accent-bright)">den rette kilde</span></h2>
+    <div class="chat">
+      <div class="bubble-chat user">Hvornår skal den månedlige statusrapport sendes til kunden?</div>
+      <div class="bubble-chat ai" style="color:var(--ink)">Projektmanualen siger senest den tredje arbejdsdag i måneden. Kundeaftalen kan dog have en anden frist.<br><span class="source-tag">KILDE · Projektmanual · Rapportering</span></div>
+      <div class="bubble-chat ai" style="color:var(--ink);box-shadow:5px 5px 0 var(--rust)">Kontrollér kundeaftalen, før rapporten sendes.</div>
+    </div>
+      <div class="doc-stack" style="width:min(520px,70vw);margin-top:auto">
+      <div class="sheet"><div class="fake-line"></div><div class="fake-line short"></div></div>
+      <div class="sheet"><div class="fake-line"></div><div class="fake-line"></div><div class="fake-line short"></div></div>
+      <div class="sheet"><div class="visual-label">Strukutureret Data</div><div class="fake-line"></div><div class="fake-line hit"></div><div class="fake-line short"></div></div>
+    </div>
+    <div class="footer" style="color:#6f6c58"><span>eksempel / 16</span><span>præcision frem for falsk sikkerhed</span></div>
+  </section>
+
+  <!-- 17 — KILDER ER IKKE GARANTI -->
+  <section class="slide">
+    <div class="kick">Forbeholdet</div>
+    <h2>En kilde gør svaret <em>kontrollérbart</em> — ikke automatisk korrekt</h2>
+    <div class="v2-grid">
+      <div class="visual-card green">
+        <div class="visual-label">Det gode</div>
+        <p class="big-quote" style="font-size:clamp(1.2rem,2vw,1.7rem)">Vi kan åbne dokumentet og se, <span class="hl">hvad der faktisk står.</span></p>
+      </div>
+      <div class="visual-card rust">
+        <div class="visual-label">Det nødvendige</div>
+        <ul class="feat" style="max-width:none">
+          <li>passer kilden til påstanden?</li>
+          <li>mangler der en undtagelse?</li>
+          <li>er dokumentet stadig gældende?</li>
+          <li>skal et menneske bekræfte?</li>
+        </ul>
+      </div>
+    </div>
+    <p class="lead" style="margin-top:2.4vh"><b>“Jeg kan ikke finde det” skal være tilladt.</b> Ellers bliver stilhed let fyldt ud med et gæt.</p>
+    <div class="footer"><span>forbehold / 17</span><span>vis kilden — og læs den</span></div>
+  </section>
+
+  <!-- 18 — DEL III -->
+  <section class="slide" style="background:var(--ink);color:var(--paper)">
+    <div class="kick" style="color:var(--accent-bright)">Del III</div>
+    <h1 style="color:var(--paper)">Giv den en<br>ordentlig prompt</h1>
+    <p class="lead" style="margin-top:3vh;color:#cfccb8">Beskriv opgaven, læg materialet frem, formuler valideringen, og åbn kun de døre, der er nødvendige.</p>
+    <div class="principles" style="margin-top:auto">
+      <div class="principle" style="background:var(--ink);color:var(--paper);border-color:#6f6c58"><b style="color:var(--accent-bright)">1</b>Opgave</div>
+      <div class="principle" style="background:var(--ink);color:var(--paper);border-color:#6f6c58"><b style="color:var(--accent-bright)">2</b>Kilder</div>
+      <div class="principle" style="background:var(--ink);color:var(--paper);border-color:#6f6c58"><b style="color:var(--accent-bright)">3</b>Kontrol</div>
+      <div class="principle" style="background:var(--ink);color:var(--paper);border-color:#6f6c58"><b style="color:var(--accent-bright)">4</b>Adgang</div>
+    </div>
+    <div class="footer" style="color:#6f6c58"><span>del III / 18</span><span>det I kan begynde på mandag</span></div>
+  </section>
+
+  <!-- 19 — SKRIVEBORDET -->
+  <section class="slide">
+    <div class="kick">Hvad har den foran sig?</div>
+    <h2>Tænk på samtalen som et <em style="color:var(--accent)">skrivebord</em></h2>
+    <div class="v2-grid">
+      <div class="desk">
+        <div class="desk-item key">OPGAVEN</div>
+        <div class="desk-item">DOKUMENTER</div>
+        <div class="desk-item">SØGERESULTATER</div>
+        <div class="desk-item">SAMTALEN</div>
+      </div>
+      <ul class="feat" style="max-width:none">
+        <li><b>AI bruger det, der ligger foran den.</b> Ikke alt det organisationen ved.</li>
+        <li class="con"><b>For lidt:</b> Den rigtige information mangler.</li>
+        <li class="con"><b>For meget:</b> Det vigtige drukner, og gamle versioner blander sig.</li>
+        <li><b>Udvælgelsen er en del af arbejdet.</b> Relevante, aktuelle kilder slår en stor bunke.</li>
+      </ul>
+    </div>
+    <p class="lead" style="margin-top:2vh">Et ryddeligt skrivebord giver bedre arbejde end hele arkivet hældt ud på én gang.</p>
+    <div class="footer"><span>arbejdsrum / 19</span><span>sortér — lad være med bare at hælde ind</span></div>
+  </section>
+
+  <!-- 20 — DEN GODE PROMPT -->
+  <section class="slide">
+    <div class="kick">Det nemmeste sted at starte</div>
+    <h2>En god prompt fjerner det, AI ellers skal <em>gætte</em></h2>
+    <div class="v2-grid">
+      <div class="codeblock">
+<span class="c"># uklart</span><br>
+<span class="s">“Lav et referat.”</span><br><br>
+<span class="c"># tydeligt</span><br>
+<span class="s">“Skriv til en kollega, der ikke deltog.</span><br>
+<span class="s"> Start med beslutningerne.</span><br>
+<span class="s"> Lav en tabel: opgave, ansvarlig, frist.</span><br>
+<span class="s"> Udelad småsnak.</span><br>
+<span class="hl"> Mangler navn eller frist, skriv ÅBEN.</span><br>
+<span class="hl"> Gæt aldrig.”</span>
+      </div>
+      <div class="principles" style="grid-template-columns:1fr 1fr;margin-top:0">
+        <div class="principle"><b>FORMÅL</b>Hvad skal modtageren kunne?</div>
+        <div class="principle"><b>MÅLGRUPPE</b>Hvem er teksten til?</div>
+        <div class="principle"><b>FORM</b>Længde, tone og format</div>
+        <div class="principle"><b>USIKKERHED</b>Hvad gør AI, når noget mangler?</div>
+      </div>
+    </div>
+    <div class="footer"><span>prompting / 20</span><span>tydelig opgave, tydeligere svar</span></div>
+  </section>
+
+  <!-- 21 — KONTROL OG DØRE -->
+  <section class="slide" style="background:var(--paper-dim)">
+    <div class="kick">Fra udkast til handling</div>
+    <h2>Lad den hjælpe — men behold <em style="color:var(--accent)">godkendelsen</em></h2>
+    <div class="approval" style="margin:2vh 0 3vh">
+      <div class="approval-step">AI laver<br>udkast</div>
+      <div class="approval-step">AI bruger<br>tjekliste</div>
+      <div class="approval-step">AI markerer<br>usikkerhed</div>
+      <div class="approval-step human">Menneske<br>godkender</div>
+      <div class="approval-step">Handling<br>udføres</div>
+    </div>
+    <div class="door-grid">
+      <div class="door"><b>DOKUMENTER</b>Læsning er en god første dør</div>
+      <div class="door"><b>KALENDER</b>Se ledige tider</div>
+      <div class="door locked"><b>MAIL</b>Ikke send uden godkendelse</div>
+      <div class="door locked"><b>BETALING / HR</b>Kræver ekstra kontrol</div>
+    </div>
+    <p class="lead" style="margin-top:2.2vh"><b>Startregel:</b> læs før skriv · mindst mulig adgang · alt registreres · et menneske godkender det, der forlader organisationen.</p>
+    <div class="footer"><span>kontrol / 21</span><span>åbn én dør ad gangen</span></div>
+  </section>
+
+  <!-- 22 — AFSLUTNING -->
+  <section class="slide">
+    <div class="kick">Det vigtigste</div>
+    <p class="big-quote">Den ved ikke ting. <span class="hl">Den forudsiger dem.</span> God brug af AI handler om at mindske afstanden mellem et sandsynligt svar og et pålideligt svar.</p>
+    <div class="principles">
+      <div class="principle"><b>GIV</b>kilden</div>
+      <div class="principle"><b>BESKRIV</b>opgaven</div>
+      <div class="principle"><b>FORMULER</b>valideringen</div>
+      <div class="principle"><b>ÅBN</b>én dør ad gangen</div>
+    </div>
+    <p class="attrib">// tre spørgsmål: Hvor er kilden? Hvad er kontrollen? Hvem godkender?</p>
+    <div class="footer"><span>slut / 22</span><span>spørgsmål?</span></div>
+  </section>
+
+  <!-- 23 — LLM-UDBYDERE -->
+  <section class="slide">
+    <div class="kick">Vælg værktøj efter opgaven</div>
+    <h2>De store sprogmodeller har forskellige <em style="color:var(--accent)">styrker</em></h2>
+    <div class="provider-grid">
+      <article class="provider-card"><img class="provider-logo" src="assets/mistral.png" alt="Mistral logo"><h3>MISTRAL</h3><p>Europæisk alternativ — relevant, når europæisk forankring betyder noget.</p></article>
+      <article class="provider-card"><img class="provider-logo" src="assets/claude-ai-logo.png" alt="Claude logo"><h3>CLAUDE</h3><p>Stærk til kodning og til at bygge artifacts som dokumenter, værktøjer og små apps.</p></article>
+      <article class="provider-card"><img class="provider-logo" src="assets/chatgpt-icon.png" alt="ChatGPT logo"><h3>GPT</h3><p>En stærk generalist — og særligt god til at skabe og arbejde med billeder.</p></article>
+      <article class="provider-card"><img class="provider-logo" src="assets/gemini.png" alt="Gemini logo"><h3>GEMINI</h3><p>Tæt forbundet med Google Maps, YouTube og Googles søgeindeks.</p></article>
+    </div>
+    <div class="footer"><span>LLM-udbydere / 23</span><span>samme type værktøj · forskellige styrker</span></div>
+  </section>
+
+  <!-- 24 — PROMPTENS ANATOMI -->
+  <section class="slide" style="background:var(--paper-dim)">
+    <div class="kick">Et praktisk eksempel</div>
+    <h2>Anatomien af en <em style="color:var(--accent)">god prompt</em></h2>
+    <div class="prompt-anatomy">
+      <div class="prompt-part"><b>01 / MÅL</b><p>Hvad skal modellen konkret levere?</p></div>
+      <div class="prompt-part"><b>02 / BETINGELSE</b><p>Hvornår er svaret brugbart — og for hvem?</p></div>
+      <div class="prompt-part"><b>03 / KONTEKST</b><p>Indsæt de oplysninger, den skal arbejde ud fra.</p></div>
+      <div class="prompt-part"><b>04 / RAMMER</b><p>Sæt grænser for tone, format, længde og gæt.</p></div>
+    </div>
+    <div class="prompt-example"><span class="key">Mål:</span> Skriv et udkast til en mail om den ændrede mødetid.<br><br><span class="key">Betingelse:</span> Den skal kunne læses på under ét minut af alle deltagere.<br><br><span class="key">Kontekst:</span> Mødet flyttes fra tirsdag kl. 10 til onsdag kl. 13 på Teams.<br><br><span class="key">Rammer:</span> Venlig og klar tone. Maks. 80 ord. Opfind ikke en begrundelse.</div>
+    <div class="footer"><span>promptens anatomi / 24</span><span>mål · betingelse · kontekst · rammer</span></div>
+  </section>
+
+  <!-- 25 — ROBUSTE PROMPTS -->
+  <section class="slide">
+    <div class="kick">Praktiske eksempler</div>
+    <h2>Fire opgaver, hvor LLM'er er <em style="color:var(--accent)">robuste hjælpere</em></h2>
+    <div class="reliable-grid">
+      <article class="reliable-card"><span class="reliable-number">01</span><div><h3>KLASSIFICÉR / KATEGORISÉR</h3><p>“Sortér disse 30 henvendelser i: akut, kræver svar, til orientering. Begrund hver placering med én sætning.”</p></div></article>
+      <article class="reliable-card"><span class="reliable-number">02</span><div><h3>OPSÚMMÉR</h3><p>“Opsummér referatet i fem punkter: beslutning, ansvarlig, frist, risiko og næste skridt.”</p></div></article>
+      <article class="reliable-card"><span class="reliable-number">03</span><div><h3>OMSKRIV / PARAFRASÉR</h3><p>“Skriv dette afsnit om i et klart og venligt sprog til borgere uden faglig baggrund.”</p></div></article>
+      <article class="reliable-card"><span class="reliable-number">04</span><div><h3>OVERSÆT</h3><p>“Oversæt til engelsk. Behold punktlisten, den formelle tone og alle datoer præcis som de står.”</p></div></article>
+    </div>
+    <p class="lead" style="margin-top:2.5vh"><b>God tommelfingerregel:</b> Brug modellen til at forarbejde kendt materiale — og kontrollér før resultatet sendes videre.</p>
+    <div class="footer"><span>robuste prompts / 25</span><span>struktur ind · struktur ud</span></div>
+  </section>
+
+  <!-- 26 — LIVE DEMO -->
+  <section class="slide" style="background:var(--ink);color:var(--paper)">
+    <div class="kick" style="color:var(--accent-bright)">Nu prøver vi det live</div>
+    <h1 style="color:var(--paper)">Samme opgave.<br><span style="color:var(--accent-bright)">Tre chat services.</span></h1>
+    <p class="lead" style="margin:2vh 0 3vh;color:#cfccb8">Live coding og præsentation: Vi finder værktøjerne, giver dem en opgave og sammenligner resultatet.</p>
+    <div class="live-grid">
+      <article class="provider-card"><img class="provider-logo" src="assets/chatgpt-icon.png" alt="GPT logo"><h3>GPT</h3><div class="live-tools"><div class="live-tool">Web search</div><div class="live-tool">Filer og dataanalyse</div><div class="live-tool">Canvas og billeder</div></div></article>
+      <article class="provider-card"><img class="provider-logo" src="assets/claude-ai-logo.png" alt="Claude logo"><h3>CLAUDE</h3><div class="live-tools"><div class="live-tool">Web search</div><div class="live-tool">Projects og filer</div><div class="live-tool">Artifacts og connectors</div></div></article>
+      <article class="provider-card"><img class="provider-logo" src="assets/mistral.png" alt="Mistral logo"><h3>MISTRAL</h3><div class="live-tools"><div class="live-tool">Web search</div><div class="live-tool">Dokumenter og Library</div><div class="live-tool">Agents og connectors</div></div></article>
+    </div>
+    <div class="footer" style="color:#6f6c58"><span>live demo / 26</span><span>find værktøjet · giv kontekst · kontrollér resultatet</span></div>
+  </section>
+
+</div>
+
+<div class="nav">
+  <button id="prev" aria-label="Forrige slide" title="Forrige">‹</button><button id="next" aria-label="Næste slide" title="Næste">›</button>
+</div>
+
+<script>
+  const slides=[...document.querySelectorAll('.slide')];
+  let i=0;
+  const bar=document.getElementById('bar');
+  function show(n){
+    i=Math.max(0,Math.min(slides.length-1,n));
+    slides.forEach((s,k)=>s.classList.toggle('active',k===i));
+    bar.style.width=((i+1)/slides.length*100)+'%';
+  }
+  document.getElementById('next').onclick=()=>show(i+1);
+  document.getElementById('prev').onclick=()=>show(i-1);
+  document.addEventListener('keydown',e=>{
+    if(e.key==='ArrowRight'||e.key===' '||e.key==='PageDown')show(i+1);
+    if(e.key==='ArrowLeft'||e.key==='PageUp')show(i-1);
+    if(e.key==='Home')show(0); if(e.key==='End')show(slides.length-1);
+  });
+  show(0);
+</script>
+</body>
+</html>

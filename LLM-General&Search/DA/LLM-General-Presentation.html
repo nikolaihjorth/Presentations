@@ -1,0 +1,736 @@
+<!DOCTYPE html>
+<html lang="da">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Den ved ikke ting. Den forudsiger dem.</title>
+<style>
+  /* ---- tokens ---------------------------------------------------------- */
+  :root{
+    --ink:#11140f;          /* near-black, slightly warm/green */
+    --paper:#f3f1e7;        /* aged paper */
+    --paper-dim:#e6e3d4;
+    --accent:#3a5f3a;       /* deep terminal green */
+    --accent-bright:#5fb85f;/* phosphor green for code/highlights */
+    --rust:#c69e00;         /* warning / pitfall */
+    --hair:#c9c5b4;
+    --mono:'JetBrains Mono','SFMono-Regular',ui-monospace,'Cascadia Code',Menlo,monospace;
+    --sans:'Inter',-apple-system,system-ui,sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{
+    background:var(--ink);
+    font-family:var(--sans);
+    color:var(--ink);
+    display:flex;align-items:center;justify-content:center;
+    overflow:hidden;
+  }
+
+  /* ---- deck mechanics --------------------------------------------------- */
+  .deck{position:relative;width:100vw;height:100vh;}
+  .slide{
+    position:absolute;inset:0;
+    display:none;
+    flex-direction:column;
+    padding:6vh 7vw;
+    background:var(--paper);
+    opacity:0;
+    transition:opacity .35s ease;
+  }
+  .slide.active{display:flex;opacity:1;}
+  .slide::before{ /* faint scanline texture */
+    content:"";position:absolute;inset:0;pointer-events:none;
+    background:repeating-linear-gradient(0deg,rgba(0,0,0,.012) 0 2px,transparent 2px 4px);
+  }
+
+  /* eyebrow / kicker */
+  .kick{
+    font-family:var(--mono);font-size:.82rem;letter-spacing:.22em;
+    text-transform:uppercase;color:var(--accent);
+    display:flex;align-items:center;gap:.8em;margin-bottom:2.4vh;
+  }
+  .kick::before{content:"";width:2.2em;height:2px;background:var(--accent);}
+
+  h1{font-size:clamp(2.4rem,6vw,5rem);line-height:1.02;font-weight:800;letter-spacing:-.02em;}
+  h2{font-size:clamp(1.7rem,3.6vw,2.9rem);line-height:1.08;font-weight:800;letter-spacing:-.015em;margin-bottom:3vh;}
+  h2 em{font-style:normal;color:var(--rust);}
+  p,li{font-size:clamp(1rem,1.5vw,1.35rem);line-height:1.5;}
+  .lead{max-width:40ch;color:#34372e;}
+
+  .strike{position:relative;display:inline-block;}
+  .strike::after{content:"";position:absolute;left:-2%;right:-2%;top:52%;height:.12em;background:var(--rust);transform:rotate(-2deg);}
+
+  /* two-column compare */
+  .cols{display:grid;grid-template-columns:1fr 1fr;gap:3vw;flex:1;align-content:center;}
+  .panel{
+    border:2px solid var(--ink);background:var(--paper);
+    padding:2.2vh 1.8vw;position:relative;
+    box-shadow:8px 8px 0 var(--ink);
+  }
+  .panel h3{font-family:var(--mono);font-size:1.1rem;letter-spacing:.04em;
+    text-transform:uppercase;margin-bottom:1.4vh;padding-bottom:1vh;border-bottom:2px solid var(--hair);}
+  .panel .think{font-family:var(--mono);color:#8a8772;font-size:.95rem;margin:.6vh 0 1.6vh;}
+  .panel .think b{color:var(--ink);font-weight:600;}
+  .panel ul{list-style:none;font-family:var(--mono);font-size:1rem;color:#34372e;}
+  .panel ul li{padding:.18em 0;}
+  .panel ul li::before{content:"↳ ";color:var(--accent);}
+  .panel.bad{}
+  .panel.good{box-shadow:8px 8px 0 var(--accent);}
+
+  ul.feat{list-style:none;display:flex;flex-direction:column;gap:1.4vh;max-width:46ch;}
+  ul.feat li{padding-left:1.6em;position:relative;color:#2c2f26;}
+  ul.feat li::before{content:"▸";position:absolute;left:0;color:var(--accent);}
+  ul.feat li.con::before{content:"▪";color:var(--rust);}
+  ul.feat li b{font-weight:700;color:var(--ink);}
+
+  code,.mono{font-family:var(--mono);}
+  .codeblock{
+    background:var(--ink);color:#d8d5c4;font-family:var(--mono);
+    font-size:clamp(.72rem,1.05vw,1rem);line-height:1.55;
+    padding:2.2vh 1.8vw;border-radius:2px;overflow:auto;flex:1;
+    box-shadow:8px 8px 0 rgba(0,0,0,.25);
+  }
+  .codeblock .c{color:#7d8a6f;}      /* comment */
+  .codeblock .k{color:#9fd49f;}      /* keyword */
+  .codeblock .s{color:#d8a07a;}      /* string */
+  .codeblock .f{color:#8fc7e8;}      /* fn / tool */
+  .codeblock .hl{color:var(--accent-bright);font-weight:700;}
+
+  .loop{display:flex;align-items:center;justify-content:center;gap:1.2vw;flex-wrap:wrap;flex:1;}
+  .node{font-family:var(--mono);border:2px solid var(--ink);padding:1.4vh 1.4vw;background:var(--paper);
+    box-shadow:5px 5px 0 var(--ink);font-size:clamp(.8rem,1.2vw,1.1rem);text-align:center;}
+  .node.q{background:var(--ink);color:var(--paper);}
+  .arrow{font-family:var(--mono);color:var(--accent);font-size:1.6rem;}
+  .loopback{font-family:var(--mono);color:var(--rust);font-size:.9rem;margin-top:2vh;text-align:center;width:100%;}
+
+  .footer{position:absolute;bottom:3vh;left:7vw;right:7vw;display:flex;justify-content:space-between;
+    font-family:var(--mono);font-size:.72rem;letter-spacing:.12em;color:#9b977f;text-transform:uppercase;}
+
+  /* nav */
+  .nav{position:fixed;bottom:18px;right:22px;z-index:50;display:flex;gap:8px;}
+  .nav button{font-family:var(--mono);background:var(--ink);color:var(--paper);border:none;
+    width:34px;height:34px;border-radius:2px;cursor:pointer;font-size:1rem;opacity:.55;transition:opacity .2s;}
+  .nav button:hover{opacity:1;}
+  .progress{position:fixed;top:0;left:0;height:3px;background:var(--accent-bright);z-index:60;transition:width .3s;}
+
+  .title-mark{font-family:var(--mono);font-size:1rem;color:var(--accent);letter-spacing:.2em;margin-top:auto;}
+  .big-quote{font-size:clamp(1.4rem,2.8vw,2.4rem);line-height:1.3;font-weight:600;max-width:24ch;}
+  .big-quote .hl{color:var(--accent);}
+  .attrib{font-family:var(--mono);font-size:.85rem;color:#8a8772;margin-top:3vh;letter-spacing:.04em;}
+
+  @media (max-width:780px){
+    .cols{grid-template-columns:1fr;}
+    .slide{padding:5vh 8vw;}
+  }
+  @media (prefers-reduced-motion:reduce){*{transition:none!important;}}
+</style>
+</head>
+<body>
+<div class="progress" id="bar"></div>
+<div class="deck" id="deck">
+
+  <!-- 1 — TITEL -->
+  <section class="slide active">
+    <div class="kick">En enkel guide · 2026</div>
+    <h1>Den ved ikke ting.<br><span style="color:var(--accent)">Den forudsiger dem.</span></h1>
+    <p class="lead" style="margin-top:3vh">En jordnær introduktion til sproglig AI: hvorfor den lyder overbevisende, hvorfor den kan finde på ting, og hvordan vi bruger den ansvarligt.</p>
+    <div class="title-mark">spørg&nbsp;→&nbsp;vurdér&nbsp;→&nbsp;giv kilder&nbsp;→&nbsp;tjek&nbsp;→&nbsp;<span style="color:var(--rust)">godkend</span></div>
+    <div class="footer"><span>Nikolai Peter Hjorth · Anvendt AI</span><span>tryk → for at gå videre</span></div>
+  </section>
+
+  <!-- 2 — DEL I -->
+  <section class="slide" style="background:var(--ink);color:var(--paper)">
+    <div class="kick" style="color:var(--accent-bright)">Del I</div>
+    <h1 style="color:var(--paper)">Maskinen, der<br>gætter videre</h1>
+    <p class="lead" style="margin-top:3vh;color:#cfccb8">Ingen matematik. Kun den ene idé, der gør både styrker og fejl lettere at forstå.</p>
+    <div class="title-mark" style="color:var(--accent-bright)">01 · sådan virker den&nbsp;&nbsp;&nbsp;02 · derfor finder den på</div>
+    <div class="footer" style="color:#6f6c58"><span>del I / 02</span><span>et kvalificeret gæt ad gangen</span></div>
+  </section>
+
+  <!-- 3 — NÆSTE ORD -->
+  <section class="slide">
+    <div class="kick">Grundidéen</div>
+    <h2>Den gætter på det næste ord. <em style="color:var(--accent)">Igen og igen.</em></h2>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:3vw;flex:1;align-content:center;">
+      <ul class="feat" style="max-width:none">
+        <li><b>Ét lille skridt ad gangen.</b> Den skriver ikke hele svaret inde i hovedet først. Den vælger et ord, føjer det til teksten og fortsætter.</li>
+        <li><b>Den har set mange sprogmønstre.</b> Derfor er den god til formulering, tone og opbygning.</li>
+        <li><b>Men ingen indbygget faktatjekker følger med.</b> En sætning kan lyde helt rigtig uden at være det.</li>
+        <li><b>Et svar</b> er mange små, sandsynlige valg sat efter hinanden.</li>
+      </ul>
+      <div class="codeblock">
+<span class="c"># et meget enkelt eksempel</span><br><br>
+Sætning: <span class="s">"Kaffen er ved at være …"</span><br><br>
+  → <span class="hl">klar</span><br>
+  → kold<br>
+  → færdig<br>
+  → varm<br><br>
+<span class="c">Den vælger en sandsynlig fortsættelse</span><br>
+<span class="c">og begynder derefter på næste ord.</span>
+      </div>
+    </div>
+    <div class="footer"><span>forudsigelse / 03</span><span>autoudfyldning — bare meget mere avanceret</span></div>
+  </section>
+
+  <!-- 4 — MØNSTRE -->
+  <section class="slide">
+    <div class="kick">Grundidéen</div>
+    <h2>Den arbejder med <em style="color:var(--accent)">mønstre i sprog</em></h2>
+    <div class="cols">
+      <div class="panel good">
+        <h3>Det er den god til</h3>
+        <ul>
+          <li>genkende at “ferie” og “fridage” hænger sammen</li>
+          <li>skrive i en bestemt tone</li>
+          <li>samle og forkorte tekst</li>
+          <li>foreslå en sandsynlig fortsættelse</li>
+        </ul>
+      </div>
+      <div class="panel bad">
+        <h3>Det betyder ikke</h3>
+        <ul>
+          <li>at den forstår som et menneske</li>
+          <li>at den har slået svaret op</li>
+          <li>at den husker den oprindelige kilde</li>
+          <li>at det mest sandsynlige også er sandt</li>
+        </ul>
+      </div>
+    </div>
+    <p class="lead" style="margin-top:2.4vh">Tænk på den som en meget erfaren tekstmedarbejder med en usædvanlig god fornemmelse for sprog — men uden sikker adgang til fakta.</p>
+    <div class="footer"><span>sprogmønstre / 04</span><span>lignende betydning føles beslægtet</span></div>
+  </section>
+
+  <!-- 5 — TRÆNE ELLER BRIEFE -->
+  <section class="slide" style="background:var(--paper-dim)">
+    <div class="kick">Spørgsmålet alle stiller</div>
+    <h2 style="margin-bottom:1.5vh">“Kan vi lære den <em>vores</em> viden?”</h2>
+    <div class="cols">
+      <div class="panel bad">
+        <h3>Byg den om</h3>
+        <p class="think">Det mange <b>forestiller sig</b>:</p>
+        <ul><li>vi hælder alle dokumenterne ind</li><li>så husker den dem for altid</li></ul>
+        <p class="think" style="margin-top:1.6vh">Udfordringen:</p>
+        <p class="mono" style="font-size:.95rem;color:#34372e">Det er dyrt, langsomt og en dårlig måde at holde fakta opdateret på. Når dokumenterne ændrer sig, er “hukommelsen” allerede gammel.</p>
+      </div>
+      <div class="panel good">
+        <h3>Giv den en briefing</h3>
+        <p class="think">Det der <b>virker i praksis</b>:</p>
+        <ul><li>giv en tydelig opgave</li><li>læg de relevante dokumenter foran den</li><li>beskriv regler og arbejdsgang</li><li>kræv et tjek før svaret bruges</li></ul>
+        <p class="think" style="margin-top:1.6vh">Fordelen:</p>
+        <p class="mono" style="font-size:.95rem;color:#34372e">Samme AI, ny briefing, ny opgave. Indholdet kan ændres af dem, der kender arbejdet.</p>
+      </div>
+    </div>
+    <p class="lead" style="margin-top:2.4vh">Vi skal sjældent bygge en ny AI. <b>Vi skal give den bedre materiale og tydeligere rammer.</b></p>
+    <div class="footer"><span>læring vs briefing / 05</span><span>lej motoren — beskriv opgaven</span></div>
+  </section>
+
+  <!-- 6 — IKKE ET OPSLAGSVÆRK -->
+  <section class="slide">
+    <div class="kick">Derfor finder den på</div>
+    <h2>Den er ikke et <em>opslagsværk</em></h2>
+    <div class="cols">
+      <div class="panel bad">
+        <h3>Det ligner et opslag</h3>
+        <p class="think">Man kunne tro:</p>
+        <ul><li>teksten ligger gemt på en hylde</li><li>AI finder den rigtige side</li><li>AI læser svaret højt</li></ul>
+        <p class="think" style="margin-top:1.6vh">Men:</p>
+        <p class="mono" style="font-size:.95rem;color:#34372e">Hvis det var sådan, kunne den altid vise præcis, hvor svaret kom fra. Det kan den ikke.</p>
+      </div>
+      <div class="panel good">
+        <h3>Det er mere som erindring</h3>
+        <p class="think">Det der sker:</p>
+        <ul><li>den har lært generelle mønstre</li><li>den former et nyt svar</li><li>den gør det ord for ord</li></ul>
+        <p class="think" style="margin-top:1.6vh">Konsekvensen:</p>
+        <p class="mono" style="font-size:.95rem;color:#34372e">Almindelige ting står skarpt. Sjældne navne, datoer, beløb og paragrafnumre bliver lettere uklare.</p>
+      </div>
+    </div>
+    <p class="lead" style="margin-top:2.4vh">Som at tegne et hus, man engang har besøgt: Planen kan ligne, men detaljerne bliver <b>tegnet efter hukommelsen</b>.</p>
+    <div class="footer"><span>hukommelse / 06</span><span>biblioteket ligger ikke gemt indeni</span></div>
+  </section>
+
+  <!-- 7 — FEM GRUNDE -->
+  <section class="slide">
+    <div class="kick">Derfor finder den på</div>
+    <h2>Fem grunde til at den kan opfinde svar</h2>
+    <ul class="feat" style="max-width:64ch">
+      <li class="con"><b>Et plausibelt svar er nemmere end et sandt svar.</b> Den er først og fremmest bygget til at fortsætte teksten overbevisende.</li>
+      <li class="con"><b>Små detaljer bliver hurtigst uklare.</b> Navne, datoer, tal og henvisninger er ofte de mest skrøbelige.</li>
+      <li class="con"><b>Flere svar kan lyde sandsynlige.</b> Spørger du igen, kan du få en anden detalje.</li>
+      <li class="con"><b>Den mærker ikke et tomt hul som os.</b> Den kan mangle viden uden at føle usikkerhed.</li>
+      <li class="con"><b>Den prøver at være hjælpsom.</b> Derfor svarer den ofte, selv når “det ved jeg ikke” ville være bedre.</li>
+    </ul>
+    <div class="footer"><span>fejlkilder / 07</span><span>sikker tone er ikke det samme som sikker viden</span></div>
+  </section>
+
+  <!-- 8 — SAMME TONE -->
+  <section class="slide" style="background:var(--ink);color:var(--paper)">
+    <div class="kick" style="color:var(--accent-bright)">Se forskellen</div>
+    <h2 style="color:var(--paper)">Det opdigtede svar kan lyde <span style="color:var(--accent-bright)">præcis</span> som det rigtige</h2>
+    <div class="cols">
+      <div class="panel good" style="color:var(--ink)">
+        <h3>Spørgsmål A</h3>
+        <p class="think">“Hvad er Danmarks hovedstad?”</p>
+        <p class="mono">København.</p>
+        <p class="think" style="margin-top:2vh">Korrekt, kort og sikkert formuleret.</p>
+      </div>
+      <div class="panel bad" style="color:var(--ink)">
+        <h3>Spørgsmål B</h3>
+        <p class="think">“Hvad står der præcist i en bestemt paragraf?”</p>
+        <p class="mono">Et detaljeret svar med dato, tal og en henvisning.</p>
+        <p class="think" style="margin-top:2vh">Kan være forkert — men lyder lige så sikkert.</p>
+      </div>
+    </div>
+    <p class="lead" style="margin-top:2.4vh;color:#cfccb8">Sprogtonen fortæller os ikke, om svaret er sandt. <b style="color:var(--paper)">Vi skal kunne se kilden og kontrollere påstanden.</b></p>
+    <div class="footer" style="color:#6f6c58"><span>eksempel / 08</span><span>flydende sprog er ikke et sandhedsstempel</span></div>
+  </section>
+
+  <!-- 9 — HVAD HJÆLPER -->
+  <section class="slide" style="background:var(--paper-dim)">
+    <div class="kick">Broen videre</div>
+    <h2 style="margin-bottom:1.5vh">Hvad hjælper ikke — og hvad <em style="color:var(--accent)">hjælper</em></h2>
+    <div class="cols">
+      <div class="panel bad">
+        <h3>Ikke nok i sig selv</h3>
+        <ul>
+          <li>en nyere AI</li>
+          <li>“du må ikke finde på noget”</li>
+          <li>“vær mere sikker”</li>
+          <li>“er du helt sikker?”</li>
+        </ul>
+        <p class="think" style="margin-top:1.6vh">Hvorfor:</p>
+        <p class="mono" style="font-size:.95rem;color:#34372e">Det kan ændre formuleringen, men tilfører ikke den viden, der manglede.</p>
+      </div>
+      <div class="panel good">
+        <h3>Det hjælper</h3>
+        <ul>
+          <li>giv den den rigtige kildetekst</li>
+          <li>bed om kilde ved vigtige påstande</li>
+          <li>tillad “det kan jeg ikke finde”</li>
+          <li>kontrollér svaret før brug</li>
+        </ul>
+        <p class="think" style="margin-top:1.6vh">Hvorfor:</p>
+        <p class="mono" style="font-size:.95rem;color:#34372e">Nu skal den ikke huske. Den kan læse.</p>
+      </div>
+    </div>
+    <p class="lead" style="margin-top:2.4vh">Hvis vi ikke stoler på hukommelsen, skal vi <b>lægge materialet foran den</b>.</p>
+    <div class="footer"><span>broen / 09</span><span>fra hukommelse til kilder</span></div>
+  </section>
+
+  <!-- 10 — DEL II -->
+  <section class="slide" style="background:var(--ink);color:var(--paper)">
+    <div class="kick" style="color:var(--accent-bright)">Del II</div>
+    <h1 style="color:var(--paper)">Giv den noget<br>at læse</h1>
+    <p class="lead" style="margin-top:3vh;color:#cfccb8">Den største forbedring er ofte enkel: Find det relevante materiale og læg det sammen med spørgsmålet.</p>
+    <div class="title-mark" style="color:var(--accent-bright)">find&nbsp;→&nbsp;læs&nbsp;→&nbsp;sammenlign&nbsp;→&nbsp;svar&nbsp;→&nbsp;<span style="color:var(--rust)">henvis</span></div>
+    <div class="footer" style="color:#6f6c58"><span>del II / 10</span><span>søgning forklaret uden teknik</span></div>
+  </section>
+
+  <!-- 11 — KILDEBASERET AI -->
+  <section class="slide">
+    <div class="kick">Kilder frem for gæt</div>
+    <h1>Fra “hvad husker du?”<br><span style="color:var(--accent)">til “hvad står der?”</span></h1>
+    <p class="lead" style="margin-top:3vh">En AI kan få lov til at søge i de dokumenter, I allerede bruger. Så bliver opgaven at finde, læse og forklare — ikke at gætte fra hukommelsen.</p>
+    <div class="title-mark">spørgsmål&nbsp;→&nbsp;søgning&nbsp;→&nbsp;uddrag&nbsp;→&nbsp;<span style="color:var(--rust)">svar med kilde</span></div>
+    <div class="footer"><span>kildebaseret AI / 11</span><span>et praktisk skifte</span></div>
+  </section>
+
+  <!-- 12 — SÅDAN FOREGÅR SØGNINGEN -->
+  <section class="slide">
+    <div class="kick">Sådan foregår det</div>
+    <h2>AI får de mest relevante <em style="color:var(--accent)">tekststykker</em></h2>
+    <div class="loop">
+      <div class="node q">dit spørgsmål</div><span class="arrow">→</span>
+      <div class="node">find relevante steder</div><span class="arrow">→</span>
+      <div class="node">læg dem foran AI</div><span class="arrow">→</span>
+      <div class="node q">svar med kilde</div>
+    </div>
+    <ul class="feat" style="max-width:64ch;margin-top:2vh">
+      <li><b>Søgningen sker først.</b> Det kan være i en personalehåndbog, en rapport eller en fælles mappe.</li>
+      <li><b>Kun de relevante uddrag følger med.</b> AI behøver ikke læse hele arkivet hver gang.</li>
+      <li><b>Svaret bør pege tilbage.</b> Brugeren skal kunne åbne kilden og kontrollere det.</li>
+    </ul>
+    <div class="footer"><span>søgning / 12</span><span>find først — formulér bagefter</span></div>
+  </section>
+
+  <!-- 13 — MENING FREM FOR PRÆCISE ORD -->
+  <section class="slide">
+    <div class="kick">Søgning i hverdagssprog</div>
+    <h2>Den kan lede efter <em style="color:var(--accent)">mening</em>, ikke kun samme ord</h2>
+    <div class="cols">
+      <div class="panel bad">
+        <h3>Præcis ordsøgning</h3>
+        <p class="think">Du søger efter:</p>
+        <p class="mono">“hvor meget ferie har jeg?”</p>
+        <p class="think" style="margin-top:1.6vh">Dokumentet skriver:</p>
+        <p class="mono">“antal feriedage afhænger af ferieordningen man …”</p>
+        <p class="think" style="margin-top:1.6vh">De samme ord mangler, så resultatet kan blive overset.</p>
+      </div>
+      <div class="panel good">
+        <h3>Søgning efter betydning</h3>
+        <p class="think">Systemet genkender forbindelsen:</p>
+        <ul><li>feriedage</li><li>flex tid</li><li>orlov</li><li>varsel</li></ul>
+        <p class="think" style="margin-top:1.6vh">Ordene er forskellige, men emnet er beslægtet.</p>
+      </div>
+    </div>
+    <p class="lead" style="margin-top:2.4vh">Tænk “find det, der handler om det samme” — ikke “find nøjagtigt de bogstaver, jeg skrev”.</p>
+    <div class="footer"><span>betydning / 13</span><span>forskellige ord kan pege på samme emne</span></div>
+  </section>
+
+  <!-- 14 — NÆRMESTE BETYDNING -->
+  <section class="slide">
+    <div class="kick">Et mentalt billede</div>
+    <h2>Søgningen samler det, der <em style="color:var(--accent)">hører sammen</em></h2>
+    <div class="cols">
+      <div class="panel good">
+        <h3>Emne: frihed</h3>
+        <ul><li>ferie</li><li>fridage</li><li>orlov</li><li>ferieønsker</li></ul>
+      </div>
+      <div class="panel" style="box-shadow:8px 8px 0 var(--rust)">
+        <h3>Emne: betaling</h3>
+        <ul><li>faktura</li><li>moms</li><li>beløb</li><li>betalingsfrist</li></ul>
+      </div>
+    </div>
+    <p class="lead" style="margin-top:2.4vh">Bagved bruger systemet tal til at holde styr på ligheder. Det behøver vi ikke kende matematikken i for at bruge idéen: <b>beslægtet betydning ligger samlet</b>.</p>
+    <div class="footer"><span>mentalt billede / 14</span><span>som emnehylder i et bibliotek</span></div>
+  </section>
+
+  <!-- 15 — SMÅ UDDRAG -->
+  <section class="slide">
+    <div class="kick">Dokumenterne</div>
+    <h2>Et langt dokument deles i <em style="color:var(--accent)">mindre uddrag</em></h2>
+    <div class="loop">
+      <div class="node q">personalehåndbog</div><span class="arrow">→</span>
+      <div class="node">ferie</div><span class="arrow">+</span>
+      <div class="node">sygdom</div><span class="arrow">+</span>
+      <div class="node">arbejdstid</div><span class="arrow">+</span>
+      <div class="node">andre afsnit</div>
+    </div>
+    <ul class="feat" style="max-width:66ch;margin-top:2vh">
+      <li><b>Hvorfor dele det?</b> Så søgningen kan hente det afsnit, der faktisk handler om spørgsmålet.</li>
+      <li class="con"><b>For stort et uddrag:</b> Det vigtige drukner i andre emner.</li>
+      <li class="con"><b>For lille et uddrag:</b> En regel kan blive skilt fra den undtagelse, der ændrer betydningen.</li>
+      <li><b>Derfor skal kilden stadig kunne åbnes.</b> Et uddrag er en hjælp — ikke hele sammenhængen.</li>
+    </ul>
+    <div class="footer"><span>dokumenter / 15</span><span>små nok til at finde — store nok til at forstå</span></div>
+  </section>
+
+  <!-- 16 — FORDELE -->
+  <section class="slide">
+    <div class="kick">Hvorfor det er nyttigt</div>
+    <h2>De praktiske fordele</h2>
+    <ul class="feat" style="max-width:62ch">
+      <li><b>Naturlige spørgsmål.</b> Man behøver ikke kende dokumentets præcise ordvalg.</li>
+      <li><b>Hurtigere overblik.</b> AI kan samle relevante steder fra flere dokumenter.</li>
+      <li><b>Mere aktuelle svar.</b> Når dokumentet opdateres, søger systemet i den nye version.</li>
+      <li><b>Mindre gætteri.</b> Svaret bygger på materiale, der ligger foran modellen.</li>
+      <li><b>Lettere kontrol.</b> En kildehenvisning gør det muligt at kontrollere før brug.</li>
+    </ul>
+    <div class="footer"><span>fordele / 16</span><span>bedre materiale giver bedre svar</span></div>
+  </section>
+
+  <!-- 17 — FALDGRUBER -->
+  <section class="slide">
+    <div class="kick">Hvor det kan gå galt</div>
+    <h2>Søgning er ikke det samme som <em>sandhed</em></h2>
+    <ul class="feat" style="max-width:64ch">
+      <li class="con"><b>Det forkerte afsnit kan blive fundet.</b> Så får AI et dårligt udgangspunkt.</li>
+      <li class="con"><b>Det rigtige afsnit kan mangle.</b> Et dokument kan ligge i en anden mappe, være forældet eller bruge helt andre ord.</li>
+      <li class="con"><b>Et uddrag kan mangle sammenhæng.</b> En undtagelse kan stå på næste side.</li>
+      <li class="con"><b>AI kan læse forkert.</b> Kilden kan være korrekt, selv om forklaringen ikke er det.</li>
+      <li class="con"><b>En kildehenvisning kan se imponerende ud.</b> Men den skal stadig passe til påstanden.</li>
+    </ul>
+    <div class="footer"><span>faldgruber / 17</span><span>finde · læse · forklare · kontrollere</span></div>
+  </section>
+
+  <!-- 18 — EN ELLER FLERE SØGNINGER -->
+  <section class="slide" style="background:var(--paper-dim)">
+    <div class="kick">Et bedre søgemønster</div>
+    <h2 style="margin-bottom:1.5vh">Én søgning — eller <em style="color:var(--accent)">en samtale med materialet</em></h2>
+    <div class="cols">
+      <div class="panel bad">
+        <h3>Én chance</h3>
+        <ul><li>stil ét spørgsmål</li><li>få de første resultater</li><li>svar med det samme</li></ul>
+        <p class="think" style="margin-top:1.6vh">Risiko:</p>
+        <p class="mono" style="font-size:.95rem;color:#34372e">Hvis den første søgning rammer skævt, gør svaret det også.</p>
+      </div>
+      <div class="panel good">
+        <h3>Søg igen</h3>
+        <ul><li>stil et spørgsmål</li><li>læs resultaterne</li><li>prøv andre ord eller en anden kilde</li><li>sammenlign før svaret</li></ul>
+        <p class="think" style="margin-top:1.6vh">Fordel:</p>
+        <p class="mono" style="font-size:.95rem;color:#34372e">AI-assistenten kan opdage, at der mangler noget, og lede videre.</p>
+      </div>
+    </div>
+    <p class="lead" style="margin-top:2.4vh">Det afgørende er ikke et teknisk navn. Det er forskellen på <b>ét hurtigt opslag</b> og <b>en grundig informationssøgning</b>.</p>
+    <div class="footer"><span>søgemønster / 18</span><span>første resultat er ikke altid det bedste</span></div>
+  </section>
+
+  <!-- 19 — SØGELOKKEN -->
+  <section class="slide">
+    <div class="kick">Assistenten leder videre</div>
+    <h2>AI kan styre en enkel <em style="color:var(--accent)">søgerunde</em></h2>
+    <div class="loop">
+      <div class="node q">spørgsmål</div><span class="arrow">→</span>
+      <div class="node">søg</div><span class="arrow">→</span>
+      <div class="node">læs fund</div><span class="arrow">→</span>
+      <div class="node">mangler der noget?</div><span class="arrow">→</span>
+      <div class="node">søg igen</div><span class="arrow">→</span>
+      <div class="node q">svar + kilder</div>
+    </div>
+    <p class="loopback">↺ den gentager kun, når der er behov — og bør stoppe, hvis svaret ikke kan findes</p>
+    <ul class="feat" style="max-width:64ch;margin-top:1vh">
+      <li><b>Samme dokumenter.</b> Forskellen er, at assistenten må søge mere end én gang.</li>
+      <li><b>Flere led.</b> Den kan først finde et navn og derefter finde den relevante aftale.</li>
+      <li><b>Synlig usikkerhed.</b> Hvis kilderne ikke rækker, skal resultatet være “kan ikke findes” — ikke et gæt.</li>
+    </ul>
+    <div class="footer"><span>søgerunde / 19</span><span>søg · læs · vurder · gentag</span></div>
+  </section>
+
+  <!-- 20 — BRUGERENS OPLEVELSE -->
+  <section class="slide" style="background:var(--ink);color:var(--paper)">
+    <div class="kick" style="color:var(--accent-bright)">Eksempel</div>
+    <h2 style="color:var(--paper)">Sådan kan det se ud for <span style="color:var(--accent-bright)">brugeren</span></h2>
+    <div class="codeblock" style="box-shadow:8px 8px 0 rgba(0,0,0,.5);max-height:55vh">
+<span class="f">Medarbejder:</span><br>
+<span class="s">“Hvor mange feriedage har jeg tilbage?”</span><br><br>
+<span class="c">Assistenten søger i personalehåndbog og kontrakt.</span><br>
+<span class="c">Den opdager, at svaret afhænger af overenskomst.</span><br>
+<span class="c">Den finder den relevante overenskomst og dags dato.</span><br><br>
+<span class="f">Assistent:</span><br>
+<span class="hl">“Jeg kan ikke afgøre fristen uden at vide hvor mange feriedage du allerede har afholdt.</span><br>
+<span class="hl">Personalehåndbogen beskriver hovedreglen her [kilde],</span><br>
+<span class="hl">og din overenskomst kan ændre sig. Få HR til at bekræfte.”</span>
+    </div>
+    <div class="footer" style="color:#6f6c58"><span>eksempel / 20</span><span>et godt svar kan være et godt forbehold</span></div>
+  </section>
+
+  <!-- 21 — POINTE -->
+  <section class="slide">
+    <div class="kick">Hovedpointe</div>
+    <p class="big-quote">God AI handler ikke kun om en bedre model. <span class="hl">Det handler om bedre adgang til det rigtige materiale.</span></p>
+    <p class="lead" style="margin-top:3vh">Lad assistenten søge, læse og prøve igen. Men kræv, at svaret viser sine kilder og kan sige stop.</p>
+    <p class="attrib">// den bedste opgradering er ofte en bedre kilde — ikke en større AI</p>
+    <div class="footer"><span>hovedpointe / 21</span><span>men en kilde er stadig ikke en garanti</span></div>
+  </section>
+
+  <!-- 22 — KILDER ER IKKE GARANTI -->
+  <section class="slide">
+    <div class="kick">Forbeholdet</div>
+    <h2>Kilder løser ikke alt — de gør fejlene <em>lettere at opdage</em></h2>
+    <ul class="feat" style="max-width:64ch">
+      <li class="con"><b>Rigtig kilde, forkert læsning.</b> AI kan misforstå et korrekt afsnit.</li>
+      <li class="con"><b>En henvisning er ikke et tjek.</b> Den viser, at et dokument blev fundet — ikke nødvendigvis at påstanden står der.</li>
+      <li class="con"><b>Irrelevante resultater kan stadig give et flot svar.</b> Tonen ændrer sig ikke automatisk.</li>
+      <li class="con"><b>“Jeg kan ikke finde det” skal være tilladt.</b> Ellers bliver stilhed let fyldt ud med et gæt.</li>
+    </ul>
+    <p class="lead" style="margin-top:2.4vh;max-width:58ch">Derfor skal vi også beslutte <b>hvad den får at vide, hvad den må åbne, og hvem der kontrollerer</b>.</p>
+    <div class="footer"><span>forbehold / 22</span><span>vis kilden — og læs den</span></div>
+  </section>
+
+  <!-- 23 — DEL III -->
+  <section class="slide" style="background:var(--ink);color:var(--paper)">
+    <div class="kick" style="color:var(--accent-bright)">Del III</div>
+    <h1 style="color:var(--paper)">Giv den en<br>ordentlig briefing</h1>
+    <p class="lead" style="margin-top:3vh;color:#cfccb8">Beskriv opgaven, læg materialet frem, skriv kontrollen ned, og åbn kun de døre, der er nødvendige.</p>
+    <div class="title-mark" style="color:var(--accent-bright)">opgave&nbsp;·&nbsp;kilder&nbsp;·&nbsp;arbejdsgang&nbsp;·&nbsp;kontrol&nbsp;·&nbsp;<span style="color:var(--rust)">adgang</span></div>
+    <div class="footer" style="color:#6f6c58"><span>del III / 23</span><span>det I kan begynde på mandag</span></div>
+  </section>
+
+  <!-- 24 — SKRIVEBORDET -->
+  <section class="slide">
+    <div class="kick">Hvad har den foran sig?</div>
+    <h2>Tænk på samtalen som et <em style="color:var(--accent)">skrivebord</em></h2>
+    <div class="loop">
+      <div class="node">din instruktion</div><span class="arrow">+</span>
+      <div class="node">åbne dokumenter</div><span class="arrow">+</span>
+      <div class="node">søgeresultater</div><span class="arrow">+</span>
+      <div class="node">samtalen</div><span class="arrow">→</span>
+      <div class="node q">det AI kan bruge<br>lige nu</div>
+    </div>
+    <p class="loopback">↺ start en ny samtale, og bordet er ryddet — medmindre noget bliver lagt frem igen</p>
+    <ul class="feat" style="max-width:64ch;margin-top:1vh">
+      <li><b>Et skrivebord, ikke en hjerne.</b> Den arbejder med det, der ligger foran den.</li>
+      <li><b>Det, der mangler, kan den ikke bruge.</b> Mange fejl begynder med, at det rigtige materiale aldrig kom med.</li>
+      <li><b>Udvælgelsen er en del af opgaven.</b> Hvad skal ligge på bordet — og hvad skal ikke?</li>
+    </ul>
+    <div class="footer"><span>arbejdsrum / 24</span><span>uden materiale, ingen sikker viden</span></div>
+  </section>
+
+  <!-- 25 — PLADSEN ER BEGRÆNSET -->
+  <section class="slide">
+    <div class="kick">Vælg med omtanke</div>
+    <h2>Skrivebordet har <em>begrænset plads</em></h2>
+    <div class="cols">
+      <div class="panel bad">
+        <h3>Hele arkivet på bordet</h3>
+        <ul><li>gamle og nye versioner blandes</li><li>det vigtige afsnit drukner</li><li>svaret tager længere tid</li><li>flere irrelevante detaljer påvirker svaret</li></ul>
+      </div>
+      <div class="panel good">
+        <h3>Kun det relevante</h3>
+        <ul><li>tydelig opgave</li><li>aktuelle kilder</li><li>nødvendige eksempler</li><li>en klar kontrolregel</li></ul>
+      </div>
+    </div>
+    <p class="lead" style="margin-top:2.4vh"><b>Mere er ikke altid bedre.</b> God brug af AI handler også om at fjerne støj.</p>
+    <div class="footer"><span>udvælgelse / 25</span><span>sortér — lad være med bare at hælde ind</span></div>
+  </section>
+
+  <!-- 26 — INSTRUKTIONER -->
+  <section class="slide">
+    <div class="kick">Det billigste greb</div>
+    <h2>Mange dårlige svar kommer fra en <em>dårlig briefing</em></h2>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:3vw;flex:1;align-content:center">
+      <div class="codeblock">
+<span class="c"># uklart</span><br>
+<span class="s">“Lav et referat af mødet.”</span><br><br>
+<span class="c"># tydeligt</span><br>
+<span class="s">“Skriv til en kollega, der ikke deltog.</span><br>
+<span class="s"> Start med fem beslutninger.</span><br>
+<span class="s"> Lav derefter en tabel med opgave,</span><br>
+<span class="s"> ansvarlig og frist.</span><br>
+<span class="s"> Udelad småsnak.</span><br>
+<span class="hl"> Hvis navn eller frist mangler, skriv ÅBEN.</span><br>
+<span class="hl"> Gæt aldrig et navn eller en dato.”</span>
+      </div>
+      <ul class="feat" style="max-width:none">
+        <li><b>Formål.</b> Hvad skal modtageren kunne bagefter?</li>
+        <li><b>Målgruppe.</b> Hvem er teksten til?</li>
+        <li><b>Form.</b> Punkter, tabel, længde og tone.</li>
+        <li><b>Grænser.</b> Hvad skal udelades?</li>
+        <li><b>Usikkerhedsregel.</b> Hvad skal AI gøre, når information mangler?</li>
+      </ul>
+    </div>
+    <div class="footer"><span>briefing / 26</span><span>tydelig opgave, tydeligere svar</span></div>
+  </section>
+
+  <!-- 27 — GENBRUGELIG OPSKRIFT -->
+  <section class="slide">
+    <div class="kick">Skriv det én gang</div>
+    <h2>En fast arbejdsgang kan blive en <em style="color:var(--accent)">genbrugelig opskrift</em></h2>
+    <div style="display:grid;grid-template-columns:.95fr 1.05fr;gap:3vw;flex:1;align-content:center">
+      <ul class="feat" style="max-width:none">
+        <li><b>Almindeligt sprog.</b> Kan du lære en ny kollega op, kan du også beskrive opskriften.</li>
+        <li><b>Samme kvalitet hver gang.</b> Format og kontrol bliver ikke glemt på en travl dag.</li>
+        <li><b>Ejet af fagområdet.</b> Dem, der kender processen, kan rette teksten.</li>
+        <li><b>Det er ofte det, vi mener med “vores måde at arbejde på”.</b> Ikke ny teknologi — nedskrevet praksis.</li>
+      </ul>
+      <div class="codeblock">
+<span class="f">Månedlig status</span><br><br>
+<span class="k">1.</span> Beskriv kort, hvad der ændrede sig.<br>
+<span class="k">2.</span> Vis nøgletal i en enkel tabel.<br>
+<span class="k">3.</span> Sæt de største risici først.<br>
+<span class="k">4.</span> Alle risici skal have en ansvarlig.<br>
+<span class="k">5.</span> Tal skal komme fra kildearket —
+   <span class="hl">aldrig fra hukommelsen</span>.<br><br>
+Mangler noget, skriv <span class="hl">[MANGLER]</span>.<br>
+Skriv på dansk. Ingen udråbstegn.
+      </div>
+    </div>
+    <div class="footer"><span>opskrift / 27</span><span>oplæring som tekst</span></div>
+  </section>
+
+  <!-- 28 — KONTROL -->
+  <section class="slide" style="background:var(--paper-dim)">
+    <div class="kick">Kontrollen der betyder noget</div>
+    <h2>Lad den tjekke arbejdet — og <em style="color:var(--accent)">rette det</em></h2>
+    <div class="loop">
+      <div class="node q">udkast</div><span class="arrow">→</span>
+      <div class="node">brug tjeklisten</div><span class="arrow">→</span>
+      <div class="node">ret fejl</div><span class="arrow">→</span>
+      <div class="node">markér det usikre</div><span class="arrow">→</span>
+      <div class="node q">aflever</div>
+    </div>
+    <p class="loopback">↺ den samme tjekliste, I allerede bruger — bare skrevet ned, så den ikke bliver glemt</p>
+    <ul class="feat" style="max-width:66ch;margin-top:1vh">
+      <li><b>Referat.</b> Har alle handlinger en ansvarlig og en frist?</li>
+      <li><b>Rapport.</b> Kan hvert tal spores til kilden?</li>
+      <li><b>Kundesvar.</b> Lover teksten kun det, retningslinjerne tillader?</li>
+      <li class="con"><b>Begrænsningen.</b> Et tjek kræver noget at tjekke imod. Uden en pålidelig kilde får vi bare endnu et gæt.</li>
+    </ul>
+    <div class="footer"><span>kontrol / 28</span><span>skriv “bevis det” ind i opgaven</span></div>
+  </section>
+
+  <!-- 29 — DEL OPGAVEN -->
+  <section class="slide">
+    <div class="kick">Større opgaver</div>
+    <h2>Én lang samtale — eller flere <em style="color:var(--accent)">små opgaver</em></h2>
+    <div class="cols">
+      <div class="panel bad">
+        <h3>Én lang tråd</h3>
+        <ul><li>alt bliver liggende på skrivebordet</li><li>tidlige detaljer drukner</li><li>en fejl kan påvirke resten</li></ul>
+      </div>
+      <div class="panel good">
+        <h3>En koordinator + hjælpere</h3>
+        <ul><li>én holder planen</li><li>hver hjælper løser én afgrænset opgave</li><li>kun et kort resultat afleveres tilbage</li></ul>
+      </div>
+    </div>
+    <p class="lead" style="margin-top:2.4vh">Det kan give fokus og spare tid, når delene er uafhængige. Men hver overlevering kan miste detaljer, så <b>del kun op med et formål</b>.</p>
+    <div class="footer"><span>opgavedeling / 29</span><span>fokus koster overlevering</span></div>
+  </section>
+
+  <!-- 30 — VÆRKTØJER -->
+  <section class="slide">
+    <div class="kick">Giv den hænder</div>
+    <h2>Et værktøj er en <em style="color:var(--accent)">dør</em>, vi vælger at åbne</h2>
+    <div class="cols">
+      <div class="panel good">
+        <h3>Gode første døre</h3>
+        <ul><li>fælles dokumentmappe — kun læse</li><li>personalehåndbog — kun læse</li><li>kalender — kun se ledige tider</li><li>rapportering — kun læse tal</li></ul>
+      </div>
+      <div class="panel bad">
+        <h3>Døren skal have regler</h3>
+        <ul><li>hvad må den se?</li><li>hvornår må den bruge det?</li><li>må den ændre noget?</li><li>hvem godkender resultatet?</li></ul>
+      </div>
+    </div>
+    <p class="lead" style="margin-top:2.4vh">Start med læseadgang. Giv kun den adgang, som opgaven kræver — og ikke mere.</p>
+    <div class="footer"><span>værktøjer / 30</span><span>søgning var bare den første dør</span></div>
+  </section>
+
+  <!-- 31 — HVOR STOPPER VI -->
+  <section class="slide">
+    <div class="kick">Hvor stopper vi?</div>
+    <h2>Lad den læse før den må <em>handle</em></h2>
+    <ul class="feat" style="max-width:66ch">
+      <li class="con"><b>Et forkert svar kan rettes.</b> En forkert mail, betaling eller ændring kan allerede have forladt huset.</li>
+      <li class="con"><b>Indbakken er en dårlig første dør.</b> Den rummer store mængder personlige oplysninger, og afsendelse kan ikke altid trækkes tilbage.</li>
+      <li class="con"><b>Tekst udefra kan ligne en instruktion.</b> AI kan have svært ved at skelne mellem jeres ordre og en linje i et videresendt dokument.</li>
+      <li class="con"><b>Vær ekstra forsigtig med</b> løn, HR, betalinger og direkte kommunikation med kunder.</li>
+    </ul>
+    <p class="lead" style="margin-top:2.4vh;max-width:64ch"><b>En god startregel:</b> læs før skriv · samme adgang som brugeren · alt registreres · et menneske godkender det, der forlader organisationen.</p>
+    <div class="footer"><span>grænser / 31</span><span>åbn én dør ad gangen</span></div>
+  </section>
+
+  <!-- 32 — AFSLUTNING -->
+  <section class="slide">
+    <div class="kick">Det vigtigste</div>
+    <p class="big-quote">Den ved ikke ting. <span class="hl">Den forudsiger dem.</span> God brug af AI handler om at mindske afstanden mellem et sandsynligt svar og et pålideligt svar.</p>
+    <p class="lead" style="margin-top:3vh">Giv den kilden. Beskriv opgaven. Skriv kontrollen ned. Åbn én dør ad gangen.</p>
+    <p class="attrib">// tre spørgsmål til enhver idé: Hvor er kilden? Hvad er kontrollen? Hvem godkender?</p>
+    <div class="footer"><span>slut / 32</span><span>spørgsmål?</span></div>
+  </section>
+
+</div>
+
+<div class="nav">
+  <button id="prev" aria-label="Forrige slide" title="Forrige">‹</button><button id="next" aria-label="Næste slide" title="Næste">›</button>
+</div>
+
+<script>
+  const slides=[...document.querySelectorAll('.slide')];
+  let i=0;
+  const bar=document.getElementById('bar');
+  function show(n){
+    i=Math.max(0,Math.min(slides.length-1,n));
+    slides.forEach((s,k)=>s.classList.toggle('active',k===i));
+    bar.style.width=((i+1)/slides.length*100)+'%';
+  }
+  document.getElementById('next').onclick=()=>show(i+1);
+  document.getElementById('prev').onclick=()=>show(i-1);
+  document.addEventListener('keydown',e=>{
+    if(e.key==='ArrowRight'||e.key===' '||e.key==='PageDown')show(i+1);
+    if(e.key==='ArrowLeft'||e.key==='PageUp')show(i-1);
+    if(e.key==='Home')show(0); if(e.key==='End')show(slides.length-1);
+  });
+  show(0);
+</script>
+</body>
+</html>

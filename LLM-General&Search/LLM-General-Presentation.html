@@ -1,0 +1,950 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>It doesn’t know things. It predicts them.</title>
+<style>
+  /* ---- tokens ---------------------------------------------------------- */
+  :root{
+    --ink:#11140f;          /* near-black, slightly warm/green */
+    --paper:#f3f1e7;        /* aged paper */
+    --paper-dim:#e6e3d4;
+    --accent:#3a5f3a;       /* deep terminal green */
+    --accent-bright:#5fb85f;/* phosphor green for code/highlights */
+    --rust:#c69e00;         /* warning / pitfall */
+    --hair:#c9c5b4;
+    --mono:'JetBrains Mono','SFMono-Regular',ui-monospace,'Cascadia Code',Menlo,monospace;
+    --sans:'Inter',-apple-system,system-ui,sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{
+    background:var(--ink);
+    font-family:var(--sans);
+    color:var(--ink);
+    display:flex;align-items:center;justify-content:center;
+    overflow:hidden;
+  }
+
+  /* ---- deck mechanics --------------------------------------------------- */
+  .deck{position:relative;width:100vw;height:100vh;}
+  .slide{
+    position:absolute;inset:0;
+    display:none;
+    flex-direction:column;
+    padding:6vh 7vw;
+    background:var(--paper);
+    opacity:0;
+    transition:opacity .35s ease;
+  }
+  .slide.active{display:flex;opacity:1;}
+  .slide::before{ /* faint scanline texture */
+    content:"";position:absolute;inset:0;pointer-events:none;
+    background:repeating-linear-gradient(0deg,rgba(0,0,0,.012) 0 2px,transparent 2px 4px);
+  }
+
+  /* eyebrow / kicker */
+  .kick{
+    font-family:var(--mono);font-size:.82rem;letter-spacing:.22em;
+    text-transform:uppercase;color:var(--accent);
+    display:flex;align-items:center;gap:.8em;margin-bottom:2.4vh;
+  }
+  .kick::before{content:"";width:2.2em;height:2px;background:var(--accent);}
+
+  h1{font-size:clamp(2.4rem,6vw,5rem);line-height:1.02;font-weight:800;letter-spacing:-.02em;}
+  h2{font-size:clamp(1.7rem,3.6vw,2.9rem);line-height:1.08;font-weight:800;letter-spacing:-.015em;margin-bottom:3vh;}
+  h2 em{font-style:normal;color:var(--rust);}
+  p,li{font-size:clamp(1rem,1.5vw,1.35rem);line-height:1.5;}
+  .lead{max-width:40ch;color:#34372e;}
+
+  .strike{position:relative;display:inline-block;}
+  .strike::after{content:"";position:absolute;left:-2%;right:-2%;top:52%;height:.12em;background:var(--rust);transform:rotate(-2deg);}
+
+  /* two-column compare */
+  .cols{display:grid;grid-template-columns:1fr 1fr;gap:3vw;flex:1;align-content:center;}
+  .panel{
+    border:2px solid var(--ink);background:var(--paper);
+    padding:2.2vh 1.8vw;position:relative;
+    box-shadow:8px 8px 0 var(--ink);
+  }
+  .panel h3{font-family:var(--mono);font-size:1.1rem;letter-spacing:.04em;
+    text-transform:uppercase;margin-bottom:1.4vh;padding-bottom:1vh;border-bottom:2px solid var(--hair);}
+  .panel .think{font-family:var(--mono);color:#8a8772;font-size:.95rem;margin:.6vh 0 1.6vh;}
+  .panel .think b{color:var(--ink);font-weight:600;}
+  .panel ul{list-style:none;font-family:var(--mono);font-size:1rem;color:#34372e;}
+  .panel ul li{padding:.18em 0;}
+  .panel ul li::before{content:"↳ ";color:var(--accent);}
+  .panel.bad{}
+  .panel.good{box-shadow:8px 8px 0 var(--accent);}
+
+  ul.feat{list-style:none;display:flex;flex-direction:column;gap:1.4vh;max-width:46ch;}
+  ul.feat li{padding-left:1.6em;position:relative;color:#2c2f26;}
+  ul.feat li::before{content:"▸";position:absolute;left:0;color:var(--accent);}
+  ul.feat li.con::before{content:"▪";color:var(--rust);}
+  ul.feat li b{font-weight:700;color:var(--ink);}
+
+  code,.mono{font-family:var(--mono);}
+  .codeblock{
+    background:var(--ink);color:#d8d5c4;font-family:var(--mono);
+    font-size:clamp(.72rem,1.05vw,1rem);line-height:1.55;
+    padding:2.2vh 1.8vw;border-radius:2px;overflow:auto;flex:1;
+    box-shadow:8px 8px 0 rgba(0,0,0,.25);
+  }
+  .codeblock .c{color:#7d8a6f;}      /* comment */
+  .codeblock .k{color:#9fd49f;}      /* keyword */
+  .codeblock .s{color:#d8a07a;}      /* string */
+  .codeblock .f{color:#8fc7e8;}      /* fn / tool */
+  .codeblock .hl{color:var(--accent-bright);font-weight:700;}
+
+  .loop{display:flex;align-items:center;justify-content:center;gap:1.2vw;flex-wrap:wrap;flex:1;}
+  .node{font-family:var(--mono);border:2px solid var(--ink);padding:1.4vh 1.4vw;background:var(--paper);
+    box-shadow:5px 5px 0 var(--ink);font-size:clamp(.8rem,1.2vw,1.1rem);text-align:center;}
+  .node.q{background:var(--ink);color:var(--paper);}
+  .arrow{font-family:var(--mono);color:var(--accent);font-size:1.6rem;}
+  .loopback{font-family:var(--mono);color:var(--rust);font-size:.9rem;margin-top:2vh;text-align:center;width:100%;}
+
+  .footer{position:absolute;bottom:3vh;left:7vw;right:7vw;display:flex;justify-content:space-between;
+    font-family:var(--mono);font-size:.72rem;letter-spacing:.12em;color:#9b977f;text-transform:uppercase;}
+
+  /* nav */
+  .nav{position:fixed;bottom:18px;right:22px;z-index:50;display:flex;gap:8px;}
+  .nav button{font-family:var(--mono);background:var(--ink);color:var(--paper);border:none;
+    width:34px;height:34px;border-radius:2px;cursor:pointer;font-size:1rem;opacity:.55;transition:opacity .2s;}
+  .nav button:hover{opacity:1;}
+  .progress{position:fixed;top:0;left:0;height:3px;background:var(--accent-bright);z-index:60;transition:width .3s;}
+
+  .title-mark{font-family:var(--mono);font-size:1rem;color:var(--accent);letter-spacing:.2em;margin-top:auto;}
+  .big-quote{font-size:clamp(1.4rem,2.8vw,2.4rem);line-height:1.3;font-weight:600;max-width:24ch;}
+  .big-quote .hl{color:var(--accent);}
+  .attrib{font-family:var(--mono);font-size:.85rem;color:#8a8772;margin-top:3vh;letter-spacing:.04em;}
+
+  @media (max-width:780px){
+    .cols{grid-template-columns:1fr;}
+    .slide{padding:5vh 8vw;}
+  }
+  @media (prefers-reduced-motion:reduce){*{transition:none!important;}}
+</style>
+</head>
+<body>
+<div class="progress" id="bar"></div>
+<div class="deck" id="deck">
+
+  <!-- 1 — DECK TITLE -->
+  <section class="slide active">
+    <div class="kick">A field guide · 2026</div>
+    <h1>It doesn’t know things.<br><span style="color:var(--accent)">It predicts them.</span></h1>
+    <p class="lead" style="margin-top:3vh">A working introduction to language models: how they guess, why they invent, and what you actually do about it.</p>
+    <div class="title-mark">predict&nbsp;→&nbsp;invent&nbsp;→&nbsp;ground&nbsp;→&nbsp;brief&nbsp;→&nbsp;<span style="color:var(--rust)">connect</span></div>
+    <div class="footer"><span>Nikolai Peter Hjorth · Applied AI</span><span>press → to advance</span></div>
+  </section>
+
+  <!-- 2 — PART I DIVIDER -->
+  <section class="slide" style="background:var(--ink);color:var(--paper)">
+    <div class="kick" style="color:var(--accent-bright)">Part I</div>
+    <h1 style="color:var(--paper)">The machine that<br>predicts</h1>
+    <p class="lead" style="margin-top:3vh;color:#cfccb8">No maths. Just enough of the mechanism that its failures stop being surprising.</p>
+    <div class="title-mark" style="color:var(--accent-bright)">01 · how it works&nbsp;&nbsp;&nbsp;02 · why it invents</div>
+    <div class="footer" style="color:#6f6c58"><span>part I / 02</span><span>four slides, then the awkward part</span></div>
+  </section>
+
+  <!-- 3 — NEXT-TOKEN PREDICTION -->
+  <section class="slide">
+    <div class="kick">First principles</div>
+    <h2>It predicts the next word. <em style="color:var(--accent)">That’s the whole job.</em></h2>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:3vw;flex:1;align-content:center;">
+      <ul class="feat" style="max-width:none">
+        <li><b>Autoregresive generation.</b> It doesn’t compose a sentence and then write it. It picks one word, adds it to the text, and starts over.</li>
+        <li><b>Everything it “knows”</b> is expressed as one thing only: which word is likely to come next.</li>
+        <li><b>Fluent by construction.</b> Grammar, tone and structure come as part of its recognized patterns. Correctness does not — nothing here is checking anything.</li>
+        <li><b>An answer</b> is a few hundred of these guesses in a row, each one conditioned on the ones before it.</li>
+      </ul>
+      <div class="codeblock">
+<span class="c"># one step, one guess</span><br>
+prompt = <span class="s">"Kaffen er ved at være"</span><br>
+
+  → <span class="hl">klar</span>            41.2%<br>
+  → kold            22.8%<br>
+  → færdig          13.1%<br>
+  → varm             6.4%<br>
+  → drukket          3.7%<br>
+  <span class="c">…and 50,000 more, each with a number</span><br><br>
+
+<span class="c"># pick one → append it → ask again</span><br>
+<span class="c"># repeat ~300 times → "an answer"</span><br>
+      </div>
+    </div>
+    <div class="footer"><span>prediction / 03</span><span>autocomplete, taken absurdly far</span></div>
+  </section>
+
+  <!-- 4 — TEXT → NUMBERS → SPACE -->
+  <section class="slide">
+    <div class="kick">First principles</div>
+    <h2>Words become numbers, numbers become <em style="color:var(--accent)">directions</em></h2>
+    <div style="display:grid;grid-template-columns:1.05fr .95fr;gap:3vw;flex:1;align-content:center;">
+      <ul class="feat" style="max-width:none">
+        <li><b>Tokens.</b> Text is chopped into pieces — roughly a word, sometimes part of one. The model only ever sees numbers.</li>
+        <li><b>Embeddings.</b> Each piece becomes a long list of numbers: coordinates in a space with a thousand-plus axes.</li>
+        <li><b>Meaning becomes distance.</b> <i>ferie</i> and <i>orlov</i> land near each other. <i>faktura</i> lands somewhere else entirely.</li>
+        <li><b>Remember this one.</b> It’s how a machine with no dictionary can tell that two differently worded sentences mean the same thing — and it’s what Part II runs on.</li>
+      </ul>
+      <svg viewBox="0 0 460 375" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:auto;border:2px solid var(--ink);background:var(--paper);box-shadow:8px 8px 0 var(--ink)">
+        <!-- axes -->
+        <line x1="40" y1="320" x2="430" y2="320" stroke="#c9c5b4" stroke-width="2"/>
+        <line x1="40" y1="320" x2="40" y2="30" stroke="#c9c5b4" stroke-width="2"/>
+        <text x="36" y="22" font-family="monospace" font-size="11" fill="#8a8772">dim ↑</text>
+        <text x="396" y="340" font-family="monospace" font-size="11" fill="#8a8772">dim →</text>
+
+        <!-- the long, weak link -->
+        <line x1="130" y1="120" x2="350" y2="255" stroke="#c9c5b4" stroke-width="2" stroke-dasharray="5 5"/>
+        <text x="252" y="180" font-family="monospace" font-size="11" fill="#8a8772" text-anchor="middle">0.12</text>
+
+        <!-- the short, strong link -->
+        <line x1="130" y1="120" x2="185" y2="150" stroke="#3a5f3a" stroke-width="2.5"/>
+        <text x="150" y="121" font-family="monospace" font-size="11" font-weight="bold" fill="#11140f" text-anchor="middle">0.81</text>
+
+        <!-- cluster A: time off -->
+        <circle cx="130" cy="120" r="7" fill="#3a5f3a"/>
+        <circle cx="185" cy="150" r="7" fill="#3a5f3a"/>
+        <circle cx="145" cy="185" r="7" fill="#3a5f3a"/>
+        <text x="118" y="112" font-family="monospace" font-size="11" fill="#3a5f3a" text-anchor="end">"ferie"</text>
+        <text x="198" y="155" font-family="monospace" font-size="11" fill="#3a5f3a">"orlov"</text>
+        <text x="158" y="192" font-family="monospace" font-size="11" fill="#3a5f3a">"fridage"</text>
+
+        <!-- cluster B: invoicing -->
+        <circle cx="350" cy="255" r="7" fill="#c69e00"/>
+        <circle cx="390" cy="220" r="7" fill="#c69e00"/>
+        <circle cx="365" cy="295" r="7" fill="#c69e00"/>
+        <text x="338" y="252" font-family="monospace" font-size="11" fill="#c69e00" text-anchor="end">"faktura"</text>
+        <text x="400" y="212" font-family="monospace" font-size="11" fill="#c69e00">"moms"</text>
+        <text x="353" y="313" font-family="monospace" font-size="11" fill="#c69e00" text-anchor="end">"betaling"</text>
+
+        <text x="120" y="356" font-family="monospace" font-size="10.5" fill="#8a8772">near in space  =  near in meaning</text>
+      </svg>
+    </div>
+    <div class="footer"><span>representation / 04</span><span>~1024 numbers per piece of text</span></div>
+  </section>
+
+  <!-- 5 — CAN WE TRAIN IT ON OUR DATA -->
+  <section class="slide" style="background:var(--paper-dim)">
+    <div class="kick">The question everyone asks</div>
+    <h2 style="margin-bottom:1.5vh">“Can we train it on <em>our</em> data?”</h2>
+    <div class="cols">
+      <div class="panel bad">
+        <h3>Train it</h3>
+        <p class="think">What most <b>picture</b>:</p>
+        <ul><li>feed it our documents</li><li>it learns them, permanently</li></ul>
+        <p class="think" style="margin-top:1.6vh">What it <b>costs</b>:</p>
+        <p class="mono" style="font-size:.95rem;color:#34372e">Building the model itself: months, thousands of specialised chips, budgets with nine digits. That’s the <b>Large</b> in Large Language Model.<br><span style="color:#8a8772">The lighter version — fine-tuning — teaches it how to <i>sound</i>, not what is <i>true</i>. Every new fact means doing it again.</span></p>
+      </div>
+      <div class="panel good">
+        <h3>Brief it</h3>
+        <p class="think">What actually <b>works</b>:</p>
+        <ul><li>instructions</li><li>documents it can read</li><li>skills</li><li>tools</li></ul>
+        <p class="think" style="margin-top:1.6vh">What it <b>costs</b>:</p>
+        <p class="mono" style="font-size:.95rem;color:#34372e">An afternoon. Same model, new briefing, different behaviour.<br><span style="color:#8a8772">Written and owned by the people who own the process — not by engineers, and not by a release cycle.</span></p>
+      </div>
+    </div>
+    <p class="lead" style="margin-top:2.4vh">Nobody in this room is going to retrain a foundation model. <b>Everything after this slide is briefing.</b></p>
+    <div class="footer"><span>training vs briefing / 05</span><span>you rent the brain, you write the brief</span></div>
+  </section>
+
+  <!-- 6 — A MODEL IS NOT A DATABASE -->
+  <section class="slide">
+    <div class="kick">Why it invents</div>
+    <h2 style="margin-bottom:1.5vh">A model is not a <em>database</em></h2>
+    <div class="cols">
+      <div class="panel bad">
+        <h3>Lookup</h3>
+        <p class="think">What most <b>picture</b>:</p>
+        <ul><li>the text is stored inside</li><li>it finds the passage</li><li>it quotes it back</li></ul>
+        <p class="think" style="margin-top:1.6vh">The tell:</p>
+        <p class="mono" style="font-size:.95rem;color:#34372e">If that were true, it could always tell you <i>where</i> the answer came from — and it can’t.</p>
+      </div>
+      <div class="panel good">
+        <h3>Reconstruction</h3>
+        <p class="think">What actually <b>happens</b>:</p>
+        <ul><li>the text was processed, then discarded</li><li>only patterns were kept</li><li>the answer is rebuilt, word by word</li></ul>
+        <p class="think" style="margin-top:1.6vh">The consequence:</p>
+        <p class="mono" style="font-size:.95rem;color:#34372e">Simple Facts it saw a million times survive. A name, a date, a paragraph number, an id — those are blurry.</p>
+      </div>
+    </div>
+    <p class="lead" style="margin-top:2.4vh">Like trying to remember the blueprint of a house you visited. The shape of every room might be right, but details are only <b>redrawn from memory</b>.</p>
+    <div class="footer"><span>compression / 06</span><span>the library was never kept</span></div>
+  </section>
+
+  <!-- 7 — FIVE MECHANISMS -->
+  <section class="slide">
+    <div class="kick">Why it invents</div>
+    <h2>Five reasons it makes things up — <em>none of them are bugs</em></h2>
+    <ul class="feat" style="max-width:64ch">
+      <li class="con"><b>Plausible is the target.</b> It was built to produce text that <i>looks like</i> the answer. Nothing in that objective rewards being right.</li>
+      <li class="con"><b>Specific details blur first.</b> The rarer the fact, the thinner the pattern behind it. Names, dates, figures and references are exactly where it breaks.</li>
+      <li class="con"><b>It picked a word, not a fact.</b> Where several continuations were nearly equal, one got chosen. Ask again tomorrow and the “fact” may differ.</li>
+      <li class="con"><b>It can’t know that it doesn’t know.</b> There’s no lookup that comes back empty. From the inside, a gap and a certainty feel identical.</li>
+      <li class="con"><b>It wants to help — and to agree.</b> Asked a question, it answers. Told it’s wrong, it folds. Neither reaction is evidence about the truth.</li>
+    </ul>
+    <div class="footer"><span>mechanisms / 07</span><span>confidence is a style, not a signal</span></div>
+  </section>
+
+  <!-- 8 — WATCH IT HAPPEN -->
+  <section class="slide" style="background:var(--ink);color:var(--paper)">
+    <div class="kick" style="color:var(--accent-bright)">Look under the hood</div>
+    <h2 style="color:var(--paper)">The invented answer looks <span style="color:var(--accent-bright)">exactly</span> like the true one</h2>
+    <div style="display:grid;grid-template-columns:1.05fr .95fr;gap:3vw;flex:1;align-content:center">
+      <div class="codeblock" style="box-shadow:8px 8px 0 rgba(0,0,0,.5)">
+<span class="c"># A — a fact it saw a million times</span><br>
+<span class="s">"Danmarks hovedstad er …"</span><br>
+  <span class="hl">København</span>       99.1%   ✓ true <br>
+
+<span class="c"># B — a fact it barely saw at all</span><br>
+<span class="s">"§ 4 i ferieloven fastslår, at …"</span><br>
+→  <span class="hl">lønmodtagere      31.4%</span><br>
+→  der               22.7%<br>
+→  en                11.9%<br>
+
+<span class="c"># B continues, fluently:</span><br>
+<span class="f">"…lønmodtagere optjener 2,08 dages</span>
+<span class="f"> betalt ferie pr. måned."</span><br>
+<span class="c"># specific · confident · not what § 4 says</span><br>
+      </div>
+      <ul class="feat" style="max-width:none">
+        <li style="color:#cfccb8"><b style="color:var(--paper)">Same model, same tone, same confidence.</b> One answer is right and one is invented, and the text gives you nothing to tell them apart.</li>
+        <li style="color:#cfccb8"><b style="color:var(--paper)">There is no gauge to read.</b> The numbers behind B aren’t a warning light — they look like any other sentence being built.</li>
+        <li style="color:#cfccb8"><b style="color:var(--paper)">Which is why the fix can’t live inside the model.</b> It has to be built <i>around</i> it.</li>
+      </ul>
+    </div>
+    <div class="footer" style="color:#6f6c58"><span>the demo / 08</span><span>fluency is not a truth signal</span></div>
+  </section>
+
+  <!-- 9 — WHAT DOESN'T FIX IT / WHAT DOES -->
+  <section class="slide" style="background:var(--paper-dim)">
+    <div class="kick">The bridge</div>
+    <h2 style="margin-bottom:1.5vh">What doesn’t fix it — and what <em style="color:var(--accent)">does</em></h2>
+    <div class="cols">
+      <div class="panel bad">
+        <h3>Doesn’t help</h3>
+        <ul>
+          <li>a bigger, newer model</li>
+          <li>telling it: “don’t make anything up!”</li>
+          <li>turning the creativity (temperature) down</li>
+          <li>asking “are you sure?”</li>
+        </ul>
+        <p class="think" style="margin-top:1.6vh">Why:</p>
+        <p class="mono" style="font-size:.95rem;color:#34372e">Every one of these changes the <i>wording</i>. None of them adds the information that was missing or fills out the missing context.</p>
+      </div>
+      <div class="panel good">
+        <h3>Helps</h3>
+        <ul>
+          <li>hand it the actual source text</li>
+          <li>demand a reference per claim</li>
+          <li>allow “I don’t know” as an answer</li>
+          <li>check the output against something</li>
+        </ul>
+        <p class="think" style="margin-top:1.6vh">Why:</p>
+        <p class="mono" style="font-size:.95rem;color:#34372e">Now it isn’t recalling. It’s reading. The first one is the biggest single lever — and it has a name.</p>
+      </div>
+    </div>
+    <p class="lead" style="margin-top:2.4vh">If it can’t be trusted to remember, <b>stop asking it to remember</b>. Give it the text.</p>
+    <div class="footer"><span>the bridge / 09</span><span>that name is retrieval</span></div>
+  </section>
+
+  <!-- 10 — PART II DIVIDER -->
+  <section class="slide" style="background:var(--ink);color:var(--paper)">
+    <div class="kick" style="color:var(--accent-bright)">Part II</div>
+    <h1 style="color:var(--paper)">Grounding it</h1>
+    <p class="lead" style="margin-top:3vh;color:#cfccb8">Handing the model the source text is the strongest lever we have. Here’s how that’s actually built — and how it changed.</p>
+    <div class="title-mark" style="color:var(--accent-bright)">retrieval&nbsp;→&nbsp;augmented&nbsp;→&nbsp;generation&nbsp;→&nbsp;<span style="color:var(--rust)">agency</span></div>
+    <div class="footer" style="color:#6f6c58"><span>part II / 10</span><span>eight slides on search that thinks</span></div>
+  </section>
+
+  <!-- 11 — TITLE / PART II OPENER -->
+  <section class="slide">
+    <div class="kick">Agentic Retrieval can save us!</div><br><br>
+    <h1>“RAG is dead.”<br><span style="color:var(--accent)">Long live RAG.</span></h1><br><br>
+    <p class="lead" style="margin-top:3vh">Why the obituaries of common RAG systems are half right. Vanilla vector search is dying in production, but we can actually replace it.</p>
+    <div class="title-mark">retrieval&nbsp;→&nbsp;augmented&nbsp;→&nbsp;generation&nbsp;→&nbsp;<span style="color:var(--rust)">agency</span></div>
+    <div class="footer"><span>retrieval / 11</span></div>
+  </section>
+
+  <!-- 12 — WHAT IS VECTOR RETRIEVAL -->
+  <section class="slide">
+    <div class="kick">First principles</div>
+    <h2>What vector retrieval actually <em style="color:var(--accent)">is</em></h2>
+    <div style="display:grid;grid-template-columns:1.1fr .9fr;gap:3vw;flex:1;align-content:center;">
+      <ul class="feat">
+        <li><b>Embed.</b> Turn each chunk of text into a vector — a point in ~1024-dim space where “meaning lives nearby.”</li><br>
+        <li><b>Index.</b> Store those vectors (LanceDB, Qdrant, pgvector…) with indices for fast nearest-neighbour lookup.</li><br>
+        <li><b>Query.</b> Embed the question the same way, fetch the <i>k</i> closest chunks are found by cosine similarity.</li><br>
+        <li><b>Augment.</b> Paste those chunks into the prompt; the LLM answers “grounded” in them.</li><br>
+      </ul>
+      <div class="codeblock">
+<span class="c"># the whole idea in 4 lines</span><br>
+q  = embed(<span class="s">"opsigelsesvarsel?"</span>)<br>
+hits = index.<span class="f">search</span>(q, k=<span class="hl">5</span>)<br>
+ctx  = <span class="s">"\n"</span>.join(h.text <span class="k">for</span> h <span class="k">in</span> hits)<br>
+ans  = llm(<span class="s">f"Brug konteksten: {ctx} Spørgsmål: …"</span>)<br>
+      </div>
+    </div>
+    <div class="footer"><span>vector retrieval / 12</span><span>semantic ≠ exact</span></div>
+  </section>
+
+  <!-- 12b — EMBEDDINGS AS POINTS IN SPACE -->
+  <section class="slide">
+    <div class="kick">Mechanics · 1 of 3</div>
+    <h2>An embedding is a point in a high dimensional <em style="color:var(--accent)">meaning-space</em></h2>
+    <div style="display:grid;grid-template-columns:.95fr 1.05fr;gap:3vw;flex:1;align-items:center;">
+      <ul class="feat" style="max-width:42ch">
+        <li>The encoder reads a chunk of text and outputs a fixed-length vector — e.g. <b>1024 numbers</b> for <code>e5-large</code>.</li>
+        <li>Each number is a learned coordinate. Texts with <b>similar meaning</b> land near each other, regardless of shared words.</li>
+        <li>We can't picture 1024 dimensions, so here it's squashed to 2 — but the intuition holds: <b>meaning becomes geometry</b>.</li>
+      </ul>
+      <svg viewBox="0 0 460 360" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:auto;border:2px solid var(--ink);background:var(--paper);box-shadow:8px 8px 0 var(--ink)">
+        <!-- axes -->
+        <line x1="40" y1="320" x2="430" y2="320" stroke="#c9c5b4" stroke-width="2"/>
+        <line x1="40" y1="320" x2="40" y2="30" stroke="#c9c5b4" stroke-width="2"/>
+        <text x="36" y="22" font-family="monospace" font-size="11" fill="#8a8772">dim ↑</text>
+        <text x="408" y="338" font-family="monospace" font-size="11" fill="#8a8772">dim →</text>
+
+        <!-- cluster A: employment / opsigelse -->
+        <circle cx="120" cy="110" r="7" fill="#3a5f3a"/>
+        <circle cx="150" cy="135" r="7" fill="#3a5f3a"/>
+        <circle cx="105" cy="150" r="7" fill="#3a5f3a"/>
+        <text x="60" y="95" font-family="monospace" font-size="11" fill="#3a5f3a">"opsigelsesvarsel"</text>
+        <text x="120" y="180" font-family="monospace" font-size="11" fill="#3a5f3a">"fratrædelse"</text>
+
+        <!-- cluster B: cooking -->
+        <circle cx="340" cy="240" r="7" fill="#c69e00"/>
+        <circle cx="370" cy="215" r="7" fill="#c69e00"/>
+        <circle cx="355" cy="265" r="7" fill="#c69e00"/>
+        <text x="300" y="205" font-family="monospace" font-size="11" fill="#c69e00">"gdpr regler"</text>
+        <text x="320" y="290" font-family="monospace" font-size="11" fill="#c69e00">"databeskyttelse"</text>
+
+        <!-- a query point near cluster A -->
+        <circle cx="135" cy="120" r="9" fill="none" stroke="#11140f" stroke-width="2.5" stroke-dasharray="3 3"/>
+        <text x="155" y="112" font-family="monospace" font-size="11" fill="#11140f" font-weight="bold">? query</text>
+        <!-- proximity hint -->
+        <text x="200" y="345" font-family="monospace" font-size="10.5" fill="#8a8772">near in space  =  near in meaning</text>
+      </svg>
+    </div>
+    <div class="footer"><span>mechanics / 12a</span><span>text → vector → coordinate</span></div>
+  </section>
+
+  <!-- 12c — NEAREST NEIGHBOUR SEARCH -->
+  <section class="slide">
+    <div class="kick">Mechanics · 2 of 3</div>
+    <h2>Search = find the <em style="color:var(--accent)">nearest neighbours</em></h2>
+    <div style="display:grid;grid-template-columns:1.05fr .95fr;gap:3vw;flex:1;align-items:center;">
+      <svg viewBox="0 0 440 360" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:auto;border:2px solid var(--ink);background:var(--paper);box-shadow:8px 8px 0 var(--ink)">
+        <!-- scattered corpus points -->
+        <g fill="#c9c5b4">
+          <circle cx="70" cy="70" r="5"/><circle cx="110" cy="300" r="5"/>
+          <circle cx="370" cy="90" r="5"/><circle cx="400" cy="250" r="5"/>
+          <circle cx="60" cy="200" r="5"/><circle cx="330" cy="320" r="5"/>
+          <circle cx="290" cy="60" r="5"/><circle cx="180" cy="80" r="5"/>
+        </g>
+        <!-- the query -->
+        <circle cx="220" cy="190" r="8" fill="#11140f"/>
+        <text x="232" y="186" font-family="monospace" font-size="12" font-weight="bold" fill="#11140f">q</text>
+        <!-- k nearest, with connecting lines -->
+        <g stroke="#3a5f3a" stroke-width="2">
+          <line x1="220" y1="190" x2="175" y2="155"/>
+          <line x1="220" y1="190" x2="265" y2="160"/>
+          <line x1="220" y1="190" x2="200" y2="245"/>
+        </g>
+        <g fill="#3a5f3a">
+          <circle cx="175" cy="155" r="7"/><circle cx="265" cy="160" r="7"/><circle cx="200" cy="245" r="7"/>
+        </g>
+        <!-- radius ring suggesting the search ball -->
+        <circle cx="220" cy="190" r="70" fill="none" stroke="#3a5f3a" stroke-width="1.5" stroke-dasharray="4 5" opacity="0.6"/>
+        <text x="120" y="345" font-family="monospace" font-size="10.5" fill="#8a8772">top-k = 3 closest by cosine distance</text>
+      </svg>
+      <ul class="feat" style="max-width:42ch">
+        <li>Embed the question with the <b>same encoder</b>. Now the query is a point too.</li>
+        <li>Rank every stored vector by distance — usually <b>cosine similarity</b> — and keep the closest <i>k</i>.</li>
+        <li>At scale you don't compare all N. An <b>ANN index</b> (HNSW, IVF) approximates this in single-digit milliseconds over millions of points.</li>
+        <li class="con"><b>The catch:</b> if the right chunk isn't in the top-<i>k</i>, the model never sees it. One shot, one ranking.</li>
+      </ul>
+    </div>
+    <div class="footer"><span>mechanics / 12b</span><span>cosine distance · HNSW / IVF</span></div>
+  </section>
+
+  <!-- 12d — CHUNKING -->
+  <section class="slide">
+    <div class="kick">Mechanics · 3 of 3</div>
+    <h2>You don't embed documents — you embed <em style="color:var(--accent)">chunks</em></h2>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:3vw;flex:1;align-items:center;">
+      <div>
+        <p class="lead" style="margin-bottom:2vh">A whole Word doc is too big for one vector to represent well, so it's split first. <b>How</b> you split decides what can ever be retrieved.</p>
+        <svg viewBox="0 0 400 230" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:auto">
+          <!-- document -->
+          <rect x="10" y="20" width="120" height="190" fill="var(--paper)" stroke="#11140f" stroke-width="2"/>
+          <text x="20" y="15" font-family="monospace" font-size="11" fill="#8a8772">kontrakt.docx</text>
+          <!-- text lines -->
+          <g stroke="#c9c5b4" stroke-width="3">
+            <line x1="22" y1="38" x2="118" y2="38"/><line x1="22" y1="52" x2="110" y2="52"/>
+            <line x1="22" y1="66" x2="118" y2="66"/><line x1="22" y1="80" x2="95" y2="80"/>
+            <line x1="22" y1="104" x2="118" y2="104"/><line x1="22" y1="118" x2="112" y2="118"/>
+            <line x1="22" y1="132" x2="118" y2="132"/><line x1="22" y1="156" x2="118" y2="156"/>
+            <line x1="22" y1="170" x2="105" y2="170"/><line x1="22" y1="184" x2="118" y2="184"/>
+          </g>
+          <!-- chunk boundaries -->
+          <rect x="6" y="32" width="128" height="58" fill="none" stroke="#3a5f3a" stroke-width="2" stroke-dasharray="4 3"/>
+          <rect x="6" y="96" width="128" height="44" fill="none" stroke="#3a5f3a" stroke-width="2" stroke-dasharray="4 3"/>
+          <rect x="6" y="148" width="128" height="50" fill="none" stroke="#3a5f3a" stroke-width="2" stroke-dasharray="4 3"/>
+          <!-- arrows to vectors -->
+          <g stroke="#11140f" stroke-width="1.5" marker-end="url(#ar)">
+            <line x1="138" y1="60" x2="250" y2="55"/>
+            <line x1="138" y1="118" x2="250" y2="118"/>
+            <line x1="138" y1="172" x2="250" y2="180"/>
+          </g>
+          <defs><marker id="ar" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#11140f"/></marker></defs>
+          <!-- vectors -->
+          <g font-family="monospace" font-size="10" fill="#3a5f3a">
+            <text x="258" y="58">[0.21, -0.04, …]</text>
+            <text x="258" y="121">[-0.11, 0.33, …]</text>
+            <text x="258" y="183">[0.07, 0.52, …]</text>
+          </g>
+        </svg>
+      </div>
+      <ul class="feat" style="max-width:44ch">
+        <li><b>Each chunk → one vector → one row</b> in LanceDB, carrying its source filename as metadata.</li>
+        <li>Retrieval granularity <i>is</i> the chunk. You get back whole chunks, never half of one.</li>
+        <li class="con"><b>Too big</b> → one vector blurs several topics, similarity gets muddy.</li>
+        <li class="con"><b>Too small</b> → a clause gets severed from the condition that qualifies it.</li>
+        <li class="con">A fixed-size cut can put the <b>answer and its context in different chunks</b> — and the ranker only ever sees them apart. This is the brittleness the agentic loop later works around.</li>
+      </ul>
+    </div>
+    <div class="footer"><span>mechanics / 12c</span><span>chunk boundaries = retrieval boundaries</span></div>
+  </section>
+
+  <!-- 13 — ADVANTAGES -->
+  <section class="slide">
+    <div class="kick">Why it won in the first place</div>
+    <h2>The real advantages </h2>
+    <ul class="feat" style="max-width:60ch">
+      <li><b>Semantic, not lexical.</b> Queries based on semantic meaning finds results that never uses those words. <em><code>grep</code></em> can't.</li>
+      <li><b>Language-agnostic-ish.</b> A good multilingual encoder maps Danish query → Danish passage without keyword overlap — crucial for our content.</li>
+      <li><b>Cheap & fast at read time.</b> One ANN lookup over millions of chunks in single-digit milliseconds.</li>
+      <li><b>Bounds the context.</b> You feed the model 5 chunks, not 5,000 documents. Predictable token cost.</li>
+    </ul>
+    <div class="footer"><span>advantages / 13</span><span>the floor, not the ceiling</span></div>
+  </section>
+
+  <!-- 14 — PITFALLS -->
+  <section class="slide">
+    <div class="kick">Why the obituaries got written</div>
+    <h2>The pitfalls — “<em>search &amp; cross your fingers</em>”</h2>
+    <ul class="feat" style="max-width:62ch">
+      <li class="con"><b>Single shot.</b> One query, one retrieval, before the model reasons. Wrong query → wrong context → confident wrong answer.</li>
+      <li class="con"><b>Arbitrary chunking.</b> Fixed 512-token windows split a clause from its condition. Relevant info ends up in a chunk that never ranks.</li>
+      <li class="con"><b>No follow-up.</b> The model can't say “that wasn't it, let me look again with different terms.” It's a passive recipient.</li>
+      <li class="con"><b>Multi-hop blindness.</b> “Where did X work when they did Y?” needs two facts joined. Top-k similarity finds neither cleanly.</li>
+      <li class="con"><b>Brittle relevance.</b> Tune <i>k</i>, thresholds, rerankers per dataset — and it still silently degrades as data drifts.</li>
+    </ul>
+    <div class="footer"><span>pitfalls / 14</span><span>the answer must be in top-k… or it's gone</span></div>
+  </section>
+
+  <!-- 15 — THE SLIDE (the framing from the talk) -->
+  <section class="slide" style="background:var(--paper-dim)">
+    <div class="kick">The reframing</div>
+    <h2 style="margin-bottom:1.5vh">It was never RAG <span style="color:var(--accent)">vs</span> agents</h2>
+    <div class="cols">
+      <div class="panel bad">
+        <h3>RAG</h3>
+        <p class="think">What people <b>think</b> it is:</p>
+        <ul><li>Vector search</li></ul>
+        <p class="think" style="margin-top:1.6vh">What it <b>actually</b> is:</p>
+        <p class="mono" style="font-size:.95rem;color:#34372e"><b>R</b>etrieval <b>A</b>ugmented <b>G</b>eneration<br><span style="color:#8a8772">vector · bm25 · grep · glob · regex · filter…&nbsp; → LLM</span></p>
+      </div>
+      <div class="panel good">
+        <h3>Agentic Search</h3>
+        <p class="think">What people <b>think</b> it is:</p>
+        <ul><li>Filesystem grep</li></ul>
+        <p class="think" style="margin-top:1.6vh">What it <b>actually</b> is:</p>
+        <p class="mono" style="font-size:.95rem;color:#34372e">giving agents a set of <b>tools</b> to progressively find and reason over external context</p>
+      </div>
+    </div>
+    <p class="lead" style="margin-top:2.4vh">Retrieval isn't binary. It's a <b>continuum</b> from exact keyword to dense vectors — and the new idea is letting the <b>model</b> decide what to call, when, and how many times.</p>
+    <div class="footer"><span>the framing / 15</span><span>after: youtu.be/UM6sFg_jdlE</span></div>
+  </section>
+
+  <!-- 16 — WHAT REPLACES IT -->
+  <section class="slide">
+    <div class="kick">The replacement</div>
+    <h2>Agentic retrieval: the model runs the <em style="color:var(--accent)">loop</em></h2>
+    <div class="loop">
+      <div class="node q">user question</div><span class="arrow">→</span>
+      <div class="node">search(query)</div><span class="arrow">→</span>
+      <div class="node">inspect hits</div><span class="arrow">→</span>
+      <div class="node">refine / filter</div><span class="arrow">→</span>
+      <div class="node">search again</div><span class="arrow">→</span>
+      <div class="node q">answer + cites</div>
+    </div>
+    <p class="loopback">↺ the model decides whether to loop again — retrieval is now a <b>tool it calls</b>, not a step done <i>to</i> it</p>
+    <ul class="feat" style="max-width:64ch;margin-top:1vh">
+      <li><b>Same retrieval engine.</b> Your LanceDB hybrid search doesn't get thrown away — it becomes a <i>tool</i> the agent calls.</li>
+      <li><b>Multi-hop for free.</b> The agent issues sub-queries, reads, then asks the next question itself.</li>
+      <li><b>Self-correcting.</b> Bad first results → reformulate. No more “cross your fingers.”</li>
+    </ul>
+    <div class="footer"><span>replacement / 16</span><span>RAG 2.0 · agentic RAG · agentic retrieval</span></div>
+  </section>
+
+  <!-- 17 — LIVE DEMO -->
+  <section class="slide" style="background:var(--ink);color:var(--paper)">
+    <div class="kick" style="color:var(--accent-bright)">Live coding</div>
+    <h2 style="color:var(--paper)">Demo: a local agent that <span style="color:var(--accent-bright)">searches your docs</span></h2>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:3vw;flex:1;align-content:center">
+      <ul class="feat" style="max-width:none">
+        <li style="color:#cfccb8"><b style="color:var(--paper)">Model:</b> local LLM via LM Studio (OpenAI-compatible endpoint, <code>:1234</code>)</li>
+        <li style="color:#cfccb8"><b style="color:var(--paper)">Store:</b> your existing LanceDB folder of Word docs</li>
+        <li style="color:#cfccb8"><b style="color:var(--paper)">Tool:</b> one <code>search_documents()</code> function, exposed as a tool</li>
+        <li style="color:#cfccb8"><b style="color:var(--paper)">Loop:</b> model calls search → reads → searches again → answers</li>
+      </ul>
+      <div class="codeblock" style="box-shadow:8px 8px 0 rgba(0,0,0,.5)">
+<span class="c"># the agentic difference, in one shape:</span><br><br>
+<span class="k">while</span> <span class="hl">True</span>:<br>
+    msg = llm.chat(messages, tools=[search_tool])<br>
+    <span class="k">if</span> msg.tool_calls:<br>
+        <span class="c"># model CHOSE to search — maybe again</span><br>
+        run(<span class="f">search_documents</span>, msg.tool_calls)<br>
+        <span class="k">continue</span><br>
+    <span class="k">break</span><br>   <span class="c"># model is satisfied → final answer</span>
+      </div>
+    </div>
+    <div class="footer" style="color:#6f6c58"><span>live demo / 17</span><span>$ python agentic_search_demo.py</span></div>
+  </section>
+
+  <!-- 18 — TAKEAWAY -->
+  <section class="slide">
+    <div class="kick">Takeaway</div>
+    <p class="big-quote">Naive RAG is dead. <span class="hl">Retrieval is more alive than ever</span> — it just moved from a fixed pipeline step into the model's own hands.</p>
+    <p class="lead" style="margin-top:3vh">Keep the vectors. Keep the hybrid search. <b>Stop pre-deciding</b> what context the model gets — give it the search tool and let it hunt.</p>
+    <p class="attrib">// good retrieval is still the #1 upgrade for any agent</p>
+    <div class="footer"><span>takeaway / 18</span><span>…but grounding is not a guarantee</span></div>
+  </section>
+
+  <!-- 19 — GROUNDING IS NOT A GUARANTEE -->
+  <section class="slide">
+    <div class="kick">The catch</div>
+    <h2>Grounding doesn’t end the problem — it <em>moves</em> it</h2>
+    <ul class="feat" style="max-width:64ch">
+      <li class="con"><b>Right source, wrong reading.</b> The passage is on screen and the summary still bends it. Rarer than pure invention, and much harder to catch.</li>
+      <li class="con"><b>A citation is not a check.</b> A reference next to a sentence proves a document was <i>retrieved</i>. It does not prove the document says this.</li>
+      <li class="con"><b>Confidently irrelevant.</b> If the search came back with nothing useful, the model will still answer — from memory, in exactly the same tone.</li>
+      <li class="con"><b>Silence has to be allowed.</b> When the answer isn’t in the sources, “I can’t find it” is the correct output — and it only happens if you ask for it.</li>
+    </ul>
+    <p class="lead" style="margin-top:2.4vh;max-width:56ch">So the last part isn’t about better search. It’s about <b>what you tell it, what you let it reach, and who checks</b>.</p>
+    <div class="footer"><span>the catch / 19</span><span>a source on screen is not a source read</span></div>
+  </section>
+
+  <!-- 20 — PART III DIVIDER -->
+  <section class="slide" style="background:var(--ink);color:var(--paper)">
+    <div class="kick" style="color:var(--accent-bright)">Part III</div>
+    <h1 style="color:var(--paper)">Briefing it</h1>
+    <p class="lead" style="margin-top:3vh;color:#cfccb8">You don’t retrain it. You brief it, you write down the check, and you decide which doors it gets to open.</p>
+    <div class="title-mark" style="color:var(--accent-bright)">context&nbsp;·&nbsp;instructions&nbsp;·&nbsp;skills&nbsp;·&nbsp;verification&nbsp;·&nbsp;<span style="color:var(--rust)">tools</span></div>
+    <div class="footer" style="color:#6f6c58"><span>part III / 20</span><span>the part you can start on Monday</span></div>
+  </section>
+
+  <!-- 21 — THE CONTEXT WINDOW -->
+  <section class="slide">
+    <div class="kick">Context</div>
+    <h2>The context window is the entire <em style="color:var(--accent)">workspace</em></h2>
+    <div class="loop">
+      <div class="node">instructions</div><span class="arrow">+</span>
+      <div class="node">documents in front of it</div><span class="arrow">+</span>
+      <div class="node">tool results</div><span class="arrow">+</span>
+      <div class="node">this conversation</div><span class="arrow">→</span>
+      <div class="node q">everything it knows,<br>right now</div>
+    </div>
+    <p class="loopback">↺ close the session and the desk is cleared — nothing carries over unless something writes it down and hands it back</p>
+    <ul class="feat" style="max-width:64ch;margin-top:1vh">
+      <li><b>A desk, not a brain.</b> It reasons over what’s on the desk. Not over “what the company knows”, and not over what you told it last Tuesday.</li>
+      <li><b>Anything outside the window may as well not exist.</b> Most of “the AI got it wrong” is really “the AI was never told”.</li>
+      <li><b>Which makes this a design job.</b> Deciding what goes on the desk, in what order, is the work.</li>
+    </ul>
+    <div class="footer"><span>context / 21</span><span>no window, no knowledge</span></div>
+  </section>
+
+  <!-- 22 — CONTEXT IS A BUDGET -->
+  <section class="slide">
+    <div class="kick">Context</div>
+    <h2>Context is a <em>budget</em>, not a bucket</h2>
+    <div style="display:grid;grid-template-columns:.95fr 1.05fr;gap:3vw;flex:1;align-items:center">
+      <ul class="feat" style="max-width:none">
+        <li class="con"><b>More is not better.</b> Attention spreads thin across a long window — the paragraph that matters competes with everything else you pasted.</li>
+        <li class="con"><b>Irrelevant material misleads actively.</b> The outdated policy in the pile doesn’t get ignored. It gets used.</li>
+        <li class="con"><b>Everything costs.</b> Twice the context is roughly twice the wait and twice the price, for the same question.</li>
+        <li class="con"><b>“It fits” is not “it helps”.</b> A bigger window is capacity, not permission.</li>
+      </ul>
+      <svg viewBox="0 0 460 215" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:auto;border:2px solid var(--ink);background:var(--paper);box-shadow:8px 8px 0 var(--ink)">
+        <!-- attention, high at the edges and sagging through the middle -->
+        <path d="M30,24 C140,58 320,58 430,24" fill="none" stroke="#3a5f3a" stroke-width="2"/>
+        <text x="30" y="16" font-family="monospace" font-size="10" fill="#3a5f3a">attention</text>
+        <text x="238" y="16" font-family="monospace" font-size="10" fill="#8a8772" text-anchor="middle">…thins out through the middle</text>
+
+        <!-- the window -->
+        <rect x="30" y="70" width="44" height="48" fill="#3a5f3a"/>
+        <rect x="74" y="70" width="22" height="48" fill="#11140f"/>
+        <rect x="96" y="70" width="240" height="48" fill="#c9c5b4"/>
+        <rect x="336" y="70" width="62" height="48" fill="#e6e3d4"/>
+        <rect x="284" y="70" width="14" height="48" fill="#c69e00"/>
+        <rect x="30" y="70" width="400" height="48" fill="none" stroke="#11140f" stroke-width="2"/>
+        <text x="180" y="99" font-family="monospace" font-size="10.5" fill="#34372e" text-anchor="middle">pasted context</text>
+
+        <!-- callouts -->
+        <line x1="52" y1="118" x2="52" y2="132" stroke="#3a5f3a" stroke-width="1.5"/>
+        <text x="52" y="144" font-family="monospace" font-size="10" fill="#3a5f3a" text-anchor="middle">instructions</text>
+        <line x1="291" y1="118" x2="291" y2="132" stroke="#c69e00" stroke-width="1.5"/>
+        <text x="291" y="144" font-family="monospace" font-size="10" fill="#c69e00" text-anchor="middle">the paragraph that answers it</text>
+        <line x1="85" y1="118" x2="85" y2="156" stroke="#11140f" stroke-width="1.5"/>
+        <text x="85" y="168" font-family="monospace" font-size="10" fill="#11140f" text-anchor="middle">the question</text>
+        <line x1="367" y1="118" x2="367" y2="156" stroke="#8a8772" stroke-width="1.5"/>
+        <text x="367" y="168" font-family="monospace" font-size="10" fill="#8a8772" text-anchor="middle">yesterday’s chat</text>
+
+        <text x="230" y="200" font-family="monospace" font-size="10.5" fill="#8a8772" text-anchor="middle">the answer is 3% of the window — competing with the other 97%</text>
+      </svg>
+    </div>
+    <div class="footer"><span>context / 22</span><span>curate, don’t dump</span></div>
+  </section>
+
+  <!-- 23 — INSTRUCTIONS -->
+  <section class="slide">
+    <div class="kick">The cheapest lever there is</div>
+    <h2>Most bad answers are <em>badly briefed</em> answers</h2>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:3vw;flex:1;align-content:center">
+      <div class="codeblock">
+<span class="c"># weak — it has to guess everything</span><br>
+<span class="s">"Summarise this meeting."</span><br><br>
+
+<span class="c"># briefed — nothing left to guess</span><br>
+<span class="s">"You are taking minutes for a project team.</span><br>
+<span class="s"> Write for a colleague who missed the meeting.</span><br>
+<span class="s"> Output: five bullets of decisions, then a</span><br>
+<span class="s"> table of actions (owner, deadline).</span><br>
+<span class="s"> Danish, no adjectives, no summary of the</span><br>
+<span class="s"> small talk.</span><br>
+<span class="hl"> If an owner or a deadline was never stated,</span><br>
+<span class="hl"> write OPEN. Never guess a name or a date."</span><br>
+      </div>
+      <ul class="feat" style="max-width:none">
+        <li><b>Role.</b> Who is writing, and for whom.</li>
+        <li><b>Constraints.</b> Length, language, tone, and what to leave out.</li>
+        <li><b>Shape.</b> The exact format you want back. Vague shape, vague answer.</li>
+        <li><b>The unsure clause.</b> What to do when the answer isn’t in the material. This is the line almost every instruction is missing — and the one that turns a quiet invention into a visible flag.</li>
+      </ul>
+    </div>
+    <div class="footer"><span>instructions / 23</span><span>free, immediate, and nobody does it</span></div>
+  </section>
+
+  <!-- 24 — SKILLS -->
+  <section class="slide">
+    <div class="kick">Write it once</div>
+    <h2>A skill is a briefing you <em style="color:var(--accent)">write down once</em></h2>
+    <div style="display:grid;grid-template-columns:.95fr 1.05fr;gap:3vw;flex:1;align-content:center">
+      <ul class="feat" style="max-width:none">
+        <li><b>Plain language, not code.</b> If you can explain the procedure to a new colleague on day one, you can write a skill.</li>
+        <li><b>It loads only when it’s relevant.</b> The file sits in a folder and enters the context when the task matches — so it costs nothing the rest of the time.</li>
+        <li><b>Owned by the department.</b> The people who own the process edit the file. No ticket, no sprint, no engineer.</li>
+        <li><b>This is what “train it on our way of working” really means.</b> Not new weights — written-down practice.</li>
+      </ul>
+      <div class="codeblock">
+<span class="c"># skills/monthly-status-report.md</span><br><br>
+<span class="f">when to use:</span> someone asks for the monthly
+             status report<br>
+
+<span class="k">1.</span> One paragraph up top: what changed
+   this month. No preamble.<br>
+<span class="k">2.</span> Table: KPI | last month | this month
+   | one-line comment.<br>
+<span class="k">3.</span> Risks, worst first. Every risk has
+   a named owner.<br>
+<span class="k">4.</span> Numbers come from the source sheet —
+   <span class="hl">never from memory</span>.<br> Anything you can’t
+   find there goes in as [MISSING].<br><br>
+
+<span class="f">tone:</span> follow tone-of-voice.md. Danish.
+      No exclamation marks. Ever.
+      </div>
+    </div>
+    <div class="footer"><span>skills / 24</span><span>onboarding, as a text file</span></div>
+  </section>
+
+  <!-- 25 — MAKE IT CHECK ITS OWN WORK -->
+  <section class="slide" style="background:var(--paper-dim)">
+    <div class="kick">The loop that matters</div>
+    <h2>Make it check its own work — then <em style="color:var(--accent)">fix it</em></h2>
+    <div class="loop">
+      <div class="node q">draft</div><span class="arrow">→</span>
+      <div class="node">run the checklist</div><span class="arrow">→</span>
+      <div class="node">fix what fails</div><span class="arrow">→</span>
+      <div class="node">flag what it can’t fix</div><span class="arrow">→</span>
+      <div class="node q">hand over</div>
+    </div>
+    <p class="loopback">↺ the same checklist you already run by hand — written down, so it runs every time and not just when you remember</p>
+    <ul class="feat" style="max-width:66ch;margin-top:1vh">
+      <li><b>Minutes.</b> Every action has an owner and a deadline, or it is marked OPEN.</li>
+      <li><b>Reports.</b> Every figure traceable to the source sheet — not found means flagged, never filled in.</li>
+      <li><b>Customer replies.</b> Nothing promised that isn’t in the policy document.</li>
+      <li class="con"><b>The limit.</b> A check needs something to check <i>against</i>. No source of truth, no verification — just a second opinion from the same guesser.</li>
+    </ul>
+    <div class="footer"><span>verification / 25</span><span>don’t hope it’s right — make “prove it” part of the job</span></div>
+  </section>
+
+  <!-- 26 — TASK HANDLING & SUBAGENTS -->
+  <section class="slide">
+    <div class="kick">Task handling</div>
+    <h2 style="margin-bottom:1.5vh">One long thread, or many <em style="color:var(--accent)">short ones</em></h2>
+    <div style="display:grid;grid-template-columns:1.05fr .95fr;gap:3vw;flex:1;align-items:center">
+      <svg viewBox="0 0 460 360" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:auto;border:2px solid var(--ink);background:var(--paper);box-shadow:8px 8px 0 var(--ink)">
+        <defs>
+          <marker id="ar26" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#11140f"/></marker>
+          <marker id="ar26g" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#3a5f3a"/></marker>
+        </defs>
+
+        <text x="20" y="26" font-family="monospace" font-size="11" font-weight="bold" fill="#11140f">one long thread</text>
+
+        <!-- the chain, with the desk filling up above it -->
+        <g stroke="#11140f" stroke-width="2" fill="#f3f1e7">
+          <rect x="20" y="70" width="40" height="22"/>
+          <rect x="90" y="70" width="40" height="22"/>
+          <rect x="160" y="70" width="40" height="22"/>
+          <rect x="230" y="70" width="40" height="22"/>
+          <rect x="300" y="70" width="40" height="22"/>
+        </g>
+        <rect x="370" y="70" width="40" height="22" fill="#f3f1e7" stroke="#c69e00" stroke-width="2"/>
+        <g stroke="#11140f" stroke-width="1.5" marker-end="url(#ar26)">
+          <line x1="60" y1="81" x2="84" y2="81"/>
+          <line x1="130" y1="81" x2="154" y2="81"/>
+          <line x1="200" y1="81" x2="224" y2="81"/>
+          <line x1="270" y1="81" x2="294" y2="81"/>
+          <line x1="340" y1="81" x2="364" y2="81"/>
+        </g>
+        <g fill="#c9c5b4">
+          <rect x="37" y="61" width="6" height="5"/>
+          <rect x="107" y="61" width="6" height="5"/><rect x="107" y="53" width="6" height="5"/>
+          <rect x="177" y="61" width="6" height="5"/><rect x="177" y="53" width="6" height="5"/><rect x="177" y="45" width="6" height="5"/>
+          <rect x="247" y="61" width="6" height="5"/><rect x="247" y="53" width="6" height="5"/><rect x="247" y="45" width="6" height="5"/><rect x="247" y="37" width="6" height="5"/>
+          <rect x="317" y="61" width="6" height="5"/><rect x="317" y="53" width="6" height="5"/><rect x="317" y="45" width="6" height="5"/><rect x="317" y="37" width="6" height="5"/><rect x="317" y="29" width="6" height="5"/>
+          <rect x="387" y="61" width="6" height="5"/><rect x="387" y="53" width="6" height="5"/><rect x="387" y="45" width="6" height="5"/><rect x="387" y="37" width="6" height="5"/><rect x="387" y="29" width="6" height="5"/><rect x="387" y="21" width="6" height="5"/>
+        </g>
+        <text x="20" y="114" font-family="monospace" font-size="10.5" fill="#8a8772">every step stays on the desk — the early detail gets buried</text>
+
+        <line x1="20" y1="142" x2="440" y2="142" stroke="#c9c5b4" stroke-width="2" stroke-dasharray="6 6"/>
+
+        <text x="20" y="172" font-family="monospace" font-size="11" font-weight="bold" fill="#11140f">supervisor + helpers</text>
+
+        <rect x="20" y="240" width="70" height="30" fill="#11140f"/>
+        <text x="55" y="260" font-family="monospace" font-size="11" fill="#f3f1e7" text-anchor="middle">plan</text>
+        <g stroke="#3a5f3a" stroke-width="2" marker-end="url(#ar26g)">
+          <line x1="92" y1="252" x2="164" y2="217"/>
+          <line x1="92" y1="255" x2="164" y2="255"/>
+          <line x1="92" y1="258" x2="164" y2="293"/>
+        </g>
+        <g stroke="#11140f" stroke-width="2" fill="#f3f1e7">
+          <rect x="170" y="202" width="106" height="26"/>
+          <rect x="170" y="242" width="106" height="26"/>
+          <rect x="170" y="282" width="106" height="26"/>
+        </g>
+        <g font-family="monospace" font-size="10.5" fill="#11140f" text-anchor="middle">
+          <text x="223" y="219">task A</text>
+          <text x="223" y="259">task B</text>
+          <text x="223" y="299">task C</text>
+        </g>
+        <g stroke="#3a5f3a" stroke-width="1.5" marker-end="url(#ar26g)" stroke-dasharray="4 3">
+          <line x1="278" y1="215" x2="344" y2="248"/>
+          <line x1="278" y1="255" x2="344" y2="255"/>
+          <line x1="278" y1="295" x2="344" y2="262"/>
+        </g>
+        <rect x="350" y="240" width="80" height="30" fill="#11140f"/>
+        <text x="390" y="260" font-family="monospace" font-size="11" fill="#f3f1e7" text-anchor="middle">answer</text>
+        <text x="20" y="336" font-family="monospace" font-size="10.5" fill="#8a8772">each helper starts on a clean desk and returns only a summary</text>
+      </svg>
+      <ul class="feat" style="max-width:none">
+        <li><b>The long thread accumulates.</b> Every step piles up, the early detail gets buried, and one wrong turn contaminates everything after it.</li>
+        <li><b>The split isolates.</b> Each helper gets a clean desk, does one job, and hands back a summary. The supervisor keeps the plan and none of the clutter.</li>
+        <li><b>It also parallelises.</b> Independent tasks run at the same time instead of queueing behind each other.</li>
+        <li class="con"><b>The cost.</b> Whatever isn’t in the summary is lost, and more steps means more time and more tokens. Split when the pieces are genuinely independent — not by default.</li>
+      </ul>
+    </div>
+    <div class="footer"><span>subagents / 26</span><span>isolation buys focus, handoffs cost detail</span></div>
+  </section>
+
+  <!-- 27 — TOOLS -->
+  <section class="slide">
+    <div class="kick">Giving it hands</div>
+    <h2>A tool is just a <em style="color:var(--accent)">door</em> you decided to open</h2>
+    <div style="display:grid;grid-template-columns:1.05fr .95fr;gap:3vw;flex:1;align-content:center">
+      <ul class="feat" style="max-width:none">
+        <li><b>Shared document folder</b> — read only. All of Part II, delivered as a switch: it searches the folder instead of remembering.</li>
+        <li><b>Calendar</b> — read only. “When does this group have two free hours?”</li>
+        <li><b>Project or ticket board</b> — read, and at most comment. “What’s stalled, and since when?”</li>
+        <li><b>Handbook or wiki</b> — read only. Policy answers with a reference attached instead of a guess.</li>
+        <li><b>Reporting dashboard</b> — read only. Numbers explained, not invented.</li>
+      </ul>
+      <div class="codeblock">
+<span class="c"># what the model actually receives</span> <br><br>
+<span class="f">tool:</span> search_shared_drive<br>
+  <span class="k">what it does</span>  search the team folder and
+                return the matching passages<br>
+  <span class="k">when to use</span>   any question about our own
+                documents, policies or reports<br><br>
+  <span class="k">access</span>        <span class="hl">read only</span><br>
+
+<span class="c"># a name, a description, an access level.</span><br>
+<span class="c"># the model decides when to knock.</span>
+      </div>
+    </div>
+    <div class="footer"><span>tools / 27</span><span>the search in Part II was simply the first tool</span></div>
+  </section>
+
+  <!-- 28 — WHAT NOT TO CONNECT -->
+  <section class="slide">
+    <div class="kick">Where to stop</div>
+    <h2>Read before <em>write</em> — and not the inbox</h2>
+    <ul class="feat" style="max-width:66ch">
+      <li class="con"><b>A bad read is a bad answer. A bad write leaves the building.</b> Reversible versus irreversible is the whole distinction — everything else is detail.</li>
+      <li class="con"><b>Email is the worst possible first door.</b> Sending can’t be undone, and the inbox is the densest pile of personal data most organisations own.</li>
+      <li class="con"><b>And it’s full of text written by strangers.</b> To the model, an instruction and a document are the same thing — words. A line buried in a forwarded message reads exactly like an order from you.</li>
+      <li class="con"><b>Same reasoning for</b> payroll and HR systems, anything that can spend money, and anything that can reach a customer unsupervised.</li>
+    </ul>
+    <p class="lead" style="margin-top:2.4vh;max-width:62ch"><b>The rule for now:</b> read before write · access mirrors the person’s own · everything logged · a human approves anything that leaves the building.</p>
+    <div class="footer"><span>limits / 28</span><span>open one door at a time</span></div>
+  </section>
+
+  <!-- 29 — CLOSE -->
+  <section class="slide">
+    <div class="kick">Takeaway</div>
+    <p class="big-quote">It doesn’t know things. <span class="hl">It predicts them.</span> Everything useful we build is about closing that gap.</p>
+    <p class="lead" style="margin-top:3vh">Hand it the source. Write down the briefing. Write down the check. Open one door at a time.</p>
+    <p class="attrib">// bring me an idea with three answers: where’s the source of truth? what’s the check? who approves it?</p>
+    <div class="footer"><span>fin / 29</span><span>questions?</span></div>
+  </section>
+
+</div>
+
+<div class="nav">
+  <button id="prev">‹</button><button id="next">›</button>
+</div>
+
+<script>
+  const slides=[...document.querySelectorAll('.slide')];
+  let i=0;
+  const bar=document.getElementById('bar');
+  function show(n){
+    i=Math.max(0,Math.min(slides.length-1,n));
+    slides.forEach((s,k)=>s.classList.toggle('active',k===i));
+    bar.style.width=((i+1)/slides.length*100)+'%';
+  }
+  document.getElementById('next').onclick=()=>show(i+1);
+  document.getElementById('prev').onclick=()=>show(i-1);
+  document.addEventListener('keydown',e=>{
+    if(e.key==='ArrowRight'||e.key===' '||e.key==='PageDown')show(i+1);
+    if(e.key==='ArrowLeft'||e.key==='PageUp')show(i-1);
+    if(e.key==='Home')show(0); if(e.key==='End')show(slides.length-1);
+  });
+  show(0);
+</script>
+</body>
+</html>
